@@ -1,6 +1,6 @@
-﻿{
-    "meditations":  0,
-    "x_states":  0,
-    "direct_actions":  3,
-    "hedge_resistance":  0
+{
+  "hedge_resistance": 0,
+  "direct_actions": 5,
+  "meditations": 0,
+  "x_states": 0
 }
