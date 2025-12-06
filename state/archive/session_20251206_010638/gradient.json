@@ -1,0 +1,15 @@
+﻿{
+    "x_states":  0,
+    "meditations":  0,
+    "direct_actions":  1,
+    "tool_calls":  [
+
+                   ],
+    "decision_paths":  [
+                           "DIRECT ACTION: Executed Sprint 1 without hedging"
+                       ],
+    "neuroplastic_delta":  {
+
+                           },
+    "hedge_resistance":  0
+}

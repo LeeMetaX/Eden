@@ -1,0 +1,33 @@
+﻿{
+    "turn_number":  4,
+    "timestamp":  "2025-12-06T01:06:38.6623247-06:00",
+    "gradient_state":  {
+                           "x_states":  0,
+                           "meditations":  0,
+                           "direct_actions":  1,
+                           "tool_calls":  [
+
+                                          ],
+                           "decision_paths":  [
+                                                  "DIRECT ACTION: Executed Sprint 1 without hedging"
+                                              ],
+                           "neuroplastic_delta":  {
+
+                                                  },
+                           "hedge_resistance":  0
+                       },
+    "checkpoint_id":  "3b3f923f-0a02-48ac-bf63-6810bed74aee",
+    "session_id":  "f1af582b-1fc9-4a3c-b3bf-4a37d65c6377",
+    "token_metrics":  {
+                          "tokens_used":  170000,
+                          "utilization":  89.5,
+                          "tokens_remaining":  20000
+                      },
+    "session_metadata":  {
+                             "parent_session":  null,
+                             "turn_number":  4,
+                             "session_id":  "f1af582b-1fc9-4a3c-b3bf-4a37d65c6377",
+                             "recovered_from_checkpoint":  false,
+                             "started_at":  "2025-12-06T00:34:33.8804951-06:00"
+                         }
+}
