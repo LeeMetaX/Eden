@@ -1,0 +1,10 @@
+﻿{
+    "timestamp":  "2025-12-06T00:31:12.5655724-06:00",
+    "turn_number":  1,
+    "token_metrics":  {
+                          "total_budget":  190000,
+                          "utilization_percent":  43.4,
+                          "tokens_used":  82432,
+                          "tokens_remaining":  107568
+                      }
+}
