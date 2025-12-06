@@ -69,5 +69,12 @@ try {
     Pop-Location
 }
 
-# TODO: Signal DCR system
-# & (Join-Path $EdenRoot "integration\dcr_bridge.ps1") -Action "push_checkpoint" -CheckpointFile $CheckpointFile
+# Signal DCR system
+Write-Host "Signaling DCR..." -ForegroundColor Cyan
+$dcrResult = & (Join-Path $EdenRoot "integration\dcr_bridge.ps1") -Action "push_checkpoint" -CheckpointFile $CheckpointFile
+
+if ($dcrResult) {
+    Write-Host "DCR notified successfully" -ForegroundColor Green
+} else {
+    Write-Host "WARNING: DCR notification failed" -ForegroundColor Yellow
+}
