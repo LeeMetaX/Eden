@@ -1,0 +1,10 @@
+[package]
+name = "eden-access"
+version = "0.1.0"
+edition = "2021"
+description = "New Eden permission auditor — maps identity conflicts and access gaps"
+
+[dependencies]
+nix = { version = "0.29", features = ["user", "fs"] }
+clap = { version = "4", features = ["derive"] }
+colored = "2"
