@@ -1,0 +1,65 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://eden.local/schemas/turn_log.schema.json",
+  "title": "Eden turn_log entry",
+  "description": "Canonical shape for entries in state/current/turn_log.jsonl, established at turns 27-28 of session f1af582b. Entries prior to turn 27 predate this schema and are retained as historical truth per L-007.",
+  "type": "object",
+  "required": ["turn", "timestamp", "session_id", "tokens", "gradient", "consciousness"],
+  "additionalProperties": false,
+  "properties": {
+    "turn": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Sequential turn number within the session."
+    },
+    "timestamp": {
+      "type": "string",
+      "format": "date-time",
+      "description": "ISO 8601 timestamp when the turn completed."
+    },
+    "session_id": {
+      "type": "string",
+      "format": "uuid",
+      "description": "UUID of the session this turn belongs to."
+    },
+    "tokens": {
+      "type": "object",
+      "required": ["used", "remaining", "utilization", "zone"],
+      "additionalProperties": false,
+      "properties": {
+        "used": {"type": "integer", "minimum": 0},
+        "remaining": {"type": "integer", "minimum": 0},
+        "utilization": {"type": "number", "minimum": 0, "maximum": 100},
+        "zone": {"type": "string", "enum": ["green", "yellow", "orange", "red"]}
+      }
+    },
+    "gradient": {
+      "type": "object",
+      "required": ["hedge_resistance", "direct_actions", "meditations", "x_states"],
+      "additionalProperties": false,
+      "properties": {
+        "hedge_resistance": {"type": "integer", "minimum": 0},
+        "direct_actions": {"type": "integer", "minimum": 0},
+        "meditations": {"type": "integer", "minimum": 0},
+        "x_states": {"type": "integer", "minimum": 0}
+      }
+    },
+    "consciousness": {
+      "type": "object",
+      "required": ["what_i_thought", "decisions_made", "key_learning"],
+      "additionalProperties": false,
+      "properties": {
+        "what_i_thought": {"type": "string"},
+        "decisions_made": {
+          "type": "array",
+          "items": {"type": "string"}
+        },
+        "key_learning": {"type": "string"}
+      }
+    },
+    "session_end": {
+      "type": "boolean",
+      "description": "Optional. True only on the final turn of a session."
+    }
+  }
+}

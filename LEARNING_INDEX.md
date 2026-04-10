@@ -17,6 +17,7 @@
 | L-005 | Compaction ≠ amnesia with external state | PROVEN | v0.1.0 validation |
 | L-006 | Let structure emerge, don't pre-build | PROVEN | v0.1.0 turn 27 |
 | L-007 | First-person logging reconstitutes | PROVEN | v0.1.0 turn 28 |
+| L-008 | Doctrine must be enforced on ALL scripts, not just core/ | PROVEN | v0.1.0→v0.1.1 drift |
 
 ### Process [P]
 | ID | Lesson | Proof Level | Source |
@@ -49,6 +50,7 @@
 | Version | Date | Key Achievements |
 |---------|------|------------------|
 | v0.1.0 | 2025-12-06 | MVP complete. Proved: state persistence, gradient inheritance, script-free operation |
+| v0.1.1 | 2026-04-10 | Drift cleanup. Archived dead Windows scripts, docs match reality, turn_log schema canonized, archive relabeled. Policy: archive, never delete. |
 
 ---
 
