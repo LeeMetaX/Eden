@@ -1,0 +1,6 @@
+zvm777-boot.img
+swarm/
+*.lock
+node_modules/
+*.qcow2
+*.tmp
