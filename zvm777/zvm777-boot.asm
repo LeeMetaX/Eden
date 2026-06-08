@@ -21,6 +21,9 @@ start:
     int 0x10
     mov dx, 0x0100        ; cursor -> row 1, col 0 (leave row 0 for status)
     call setcur
+    xor  ch, ch           ; cursor start = scan line 0
+    mov  cl, 15           ; cursor end   = scan line 15 (full block)
+    call curshape
     mov si, banner
     call puts
 
@@ -137,6 +140,9 @@ dispatch:
     int  0x10
     mov  dx, 0x0100
     call setcur
+    xor  ch, ch           ; restore block cursor after mode reset
+    mov  cl, 15
+    call curshape
     ret
 .rb:
     jmp  0xFFFF:0x0000
@@ -164,6 +170,21 @@ setcur:                    ; DH=row, DL=col
     mov  ah, 0x02
     xor  bh, bh
     int  0x10
+    ret
+
+curshape:                  ; CH=start scan, CL=end scan  (CH=0x20 -> hidden)
+    mov  dx, 0x03D4
+    mov  al, 0x0A
+    out  dx, al
+    inc  dx
+    mov  al, ch
+    out  dx, al
+    dec  dx
+    mov  al, 0x0B
+    out  dx, al
+    inc  dx
+    mov  al, cl
+    out  dx, al
     ret
 
 putc:
