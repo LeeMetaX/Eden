@@ -34,9 +34,23 @@ ms=$(( $(date +%s%3N) - start ))
 # new records are written in front (right below the header). seq lives in the
 # header so order is O(1); the whole file is rewritten via temp+rename (crash-safe),
 # serialized by flock so concurrent swarm workers never collide.
+# rotation: archive the ledger to ledger.<N>.jsonl (next free N) once it grows
+# past ZVM_LEDGER_MAX_KB (default 512). done inside the same flock so a concurrent
+# worker can never see a half-rolled file.
+MAX_KB="${ZVM_LEDGER_MAX_KB:-512}"
 seq=$(
   exec 9>"$LEDGER.lock"; flock 9
   born=""; n=1
+  if [ -f "$LEDGER" ]; then
+    kb=$(( ($(wc -c < "$LEDGER") + 1023) / 1024 ))
+    if [ "$kb" -ge "$MAX_KB" ]; then
+      # roll to ledger.<N>.jsonl using the next FREE index — seq resets to 1 on
+      # every fresh ledger, so naming by seq would clobber a prior roll. never
+      # overwrite an archived ledger.
+      roll=1; while [ -e "${LEDGER%.jsonl}.${roll}.jsonl" ]; do roll=$((roll+1)); done
+      mv -f "$LEDGER" "${LEDGER%.jsonl}.${roll}.jsonl"      # archive; fresh ledger below
+    fi
+  fi
   if [ -f "$LEDGER" ]; then
     hdr=$(head -n1 "$LEDGER")
     n=$(printf '%s' "$hdr" | sed -n 's/.*"seq":\([0-9]*\).*/\1/p'); n=$(( ${n:-0} + 1 ))
