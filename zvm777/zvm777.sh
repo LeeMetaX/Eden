@@ -14,7 +14,8 @@ case "$cmd" in
     exec qemu-system-i386 -drive format=raw,file="$here/zvm777-boot.img" ;;
   swarm)   exec node "$here/zvm777-swarm.mjs" "$@" ;;
   stream)  exec node "$here/zvm777-stream.mjs" "$@" ;;
-  dash)    exec bash "$here/zvm777-dash.sh" "$@" ;;
+  dash)    exec env AGENT_LOG="${AGENT_LOG:-$HOME/myagent/swarm/swarm.log}" \
+             bash "$here/zvm777-dash.sh" "$@" ;;
   sandbox) exec bash "$here/zvm777-sandbox.sh" "$@" ;;
   *) echo "Zvm777 — boot | swarm | stream | dash | sandbox" ;;
 esac
