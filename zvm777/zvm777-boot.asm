@@ -187,6 +187,33 @@ curshape:                  ; CH=start scan, CL=end scan  (CH=0x20 -> hidden)
     out  dx, al
     ret
 
+movecur:                   ; DH=row, DL=col -> cursor pos via CRTC (no BIOS)
+    push ax
+    push bx
+    push dx
+    mov  al, dh           ; offset = row*80 + col
+    mov  bl, 80
+    mul  bl               ; AX = row*80
+    xor  dh, dh
+    add  ax, dx           ; AX += col
+    mov  bx, ax           ; BX = linear cursor offset
+    mov  dx, 0x03D4
+    mov  al, 0x0E         ; cursor location high
+    out  dx, al
+    inc  dx
+    mov  al, bh
+    out  dx, al
+    dec  dx
+    mov  al, 0x0F         ; cursor location low
+    out  dx, al
+    inc  dx
+    mov  al, bl
+    out  dx, al
+    pop  dx
+    pop  bx
+    pop  ax
+    ret
+
 putc:
     mov  ah, 0x0e
     xor  bx, bx

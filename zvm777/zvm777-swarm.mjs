@@ -34,7 +34,7 @@ const STATE = {
 let totalCost = 0, doneCount = 0;
 const results = [];
 
-// ── task loading ─────────────────────────────────────────────────────────────
+// ── task loading ────────────────────────────────────────────────
 function loadTasks() {
   const args = process.argv.slice(2).filter((a) => !a.startsWith("-"));
   if (args.length) return args;
@@ -51,7 +51,7 @@ function loadTasks() {
   return ["List the files here and summarize what this project is."];
 }
 
-// ── live board: redraw a fixed (N+1)-row region in place ─────────────────────
+// ── live board: redraw a fixed (N+1)-row region in place ────────────────────
 class Board {
   constructor(rows) { this.rows = rows; this.printed = false; }
   render(header, lines) {
@@ -71,7 +71,7 @@ function draw(board, W, total) {
   board.render(header, lines);
 }
 
-// ── result persistence ───────────────────────────────────────────────────────
+// ── result persistence ────────────────────────────────────────
 function writeResult(i, w, task) {
   const dir = path.join(SWARM, "results");
   fs.mkdirSync(dir, { recursive: true });
@@ -85,7 +85,7 @@ function writeResult(i, w, task) {
     `${new Date().toISOString()} W${i} ${rec.ok ? "ok " : "ERR"} t=${rec.elapsed_s}s tools=${rec.tools} $${rec.cost_usd} :: ${task.slice(0, 60)}\n`);
 }
 
-// ── worker: in-process (proc) ────────────────────────────────────────────────
+// ── worker: in-process (proc) ─────────────────────────────────────
 let _query;
 async function runProc(i, task, w) {
   if (!_query) ({ query: _query } = await import("@anthropic-ai/claude-agent-sdk"));
@@ -111,7 +111,7 @@ async function runProc(i, task, w) {
   }
 }
 
-// ── worker: VM-per-task (vm) — hardened, ephemeral ───────────────────────────
+// ── worker: VM-per-task (vm) — hardened, ephemeral ──────────────────────
 // Launches run-vm.sh with a 9p share. Requires the base image to run a guest-side
 // worker that reads /mnt/io/task.txt and writes /mnt/io/result.json. Slow under TCG.
 async function runVm(i, task, w) {
@@ -145,7 +145,7 @@ async function runVm(i, task, w) {
   });
 }
 
-// ── orchestrator ─────────────────────────────────────────────────────────────
+// ── orchestrator ────────────────────────────────────────────────
 async function main() {
   if (process.argv.includes("-h") || process.argv.includes("--help")) {
     console.log("swarm.mjs — N parallel agent workers over a task queue.\n" +
@@ -191,7 +191,8 @@ async function main() {
   }
   const fail = results.filter((r) => !r.ok).length;
   console.log(`${c(1, "total")} tasks=${results.length} fail=${fail} ${c(32, "$" + totalCost.toFixed(4))}  results -> ${SWARM}/results`);
-  process.exit(fail ? 1 : 0);
+  // exit code: 0 = all ok, 1 = partial failure, 2 = all workers failed
+  process.exit(fail === 0 ? 0 : fail === results.length ? 2 : 1);
 }
 
 main().catch((e) => { console.error(c(31, "swarm fatal: ") + (e?.stack || e)); process.exit(2); });
