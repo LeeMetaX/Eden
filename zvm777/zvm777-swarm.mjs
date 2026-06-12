@@ -150,7 +150,8 @@ async function main() {
   if (process.argv.includes("-h") || process.argv.includes("--help")) {
     console.log("swarm.mjs — N parallel agent workers over a task queue.\n" +
       "  CONCURRENCY=N  SWARM_ISOLATION=proc|vm  VM_IMG=path\n" +
-      "  tasks: argv, else ~/myagent/tasks.txt, else tasks.json");
+      "  tasks: argv, else ~/myagent/tasks.txt, else tasks.json\n" +
+      "  exit: 0 all ok | 1 partial | 2 all failed | 3 fatal");
     return;
   }
   fs.mkdirSync(SWARM, { recursive: true });
@@ -191,8 +192,9 @@ async function main() {
   }
   const fail = results.filter((r) => !r.ok).length;
   console.log(`${c(1, "total")} tasks=${results.length} fail=${fail} ${c(32, "$" + totalCost.toFixed(4))}  results -> ${SWARM}/results`);
-  // exit code: 0 = all ok, 1 = partial failure, 2 = all workers failed
+  // exit code: 0 = all ok, 1 = partial failure, 2 = all workers failed, 3 = fatal
+  // orchestrator error (thrown out of main, handled below — kept distinct from 2).
   process.exit(fail === 0 ? 0 : fail === results.length ? 2 : 1);
 }
 
-main().catch((e) => { console.error(c(31, "swarm fatal: ") + (e?.stack || e)); process.exit(2); });
+main().catch((e) => { console.error(c(31, "swarm fatal: ") + (e?.stack || e)); process.exit(3); });

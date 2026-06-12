@@ -37,7 +37,11 @@ ms=$(( $(date +%s%3N) - start ))
 # rotation: archive the ledger to ledger.<N>.jsonl (next free N) once it grows
 # past ZVM_LEDGER_MAX_KB (default 512). done inside the same flock so a concurrent
 # worker can never see a half-rolled file.
+# positive integer only; anything else (empty, 0, "512K", "off") falls back to 512
+# so a bad value can never silently disable rotation or roll on every run.
 MAX_KB="${ZVM_LEDGER_MAX_KB:-512}"
+case "$MAX_KB" in *[!0-9]*|"") MAX_KB=512;; 0|0[0-9]*) MAX_KB=512;; esac
+[ "$MAX_KB" -ge 1 ] 2>/dev/null || MAX_KB=512
 seq=$(
   exec 9>"$LEDGER.lock"; flock 9
   born=""; n=1
