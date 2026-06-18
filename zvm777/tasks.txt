@@ -1,0 +1,6 @@
+# swarm tasks — one per line; blank lines and #comments ignored.
+# run:  CONCURRENCY=3 node swarm.mjs
+List the files in this directory and summarize what this project is.
+Count the lines in package.json and report the number.
+Create a file hello.txt containing today's date.
+Find any TODO or FIXME comments and list them.

@@ -1,0 +1,25 @@
+#!/bin/sh
+# zvm777-guest.start — boot hook for the Zvm777 sandbox VM (Alpine local.d).
+# Install in the BASE IMAGE once:
+#   cp guest-worker.mjs /root/guest-worker.mjs
+#   cp zvm777-guest.start /etc/local.d/zvm777.start && chmod +x /etc/local.d/zvm777.start
+#   rc-update add local
+# On every (ephemeral) boot: mount share -> run one task -> write result -> power off.
+set -e
+
+mkdir -p /mnt/io
+# 9p2000.L gives proper POSIX semantics for the mapped-xattr share from the host
+if ! mount -t 9p -o trans=virtio,version=9p2000.L swarmio /mnt/io 2>/dev/null; then
+    echo "zvm777: no 9p share present — nothing to do"
+    poweroff -f
+fi
+
+export ZVM_IO=/mnt/io
+# optional secrets/env from the host share (e.g. ANTHROPIC_API_KEY=...). See guest-worker.mjs.
+[ -f /mnt/io/env ] && . /mnt/io/env
+
+node /root/guest-worker.mjs > /mnt/io/worker.log 2>&1 || \
+    echo '{"ok":false,"error":"guest-worker crashed; see worker.log"}' > /mnt/io/result.json
+
+sync
+poweroff -f
