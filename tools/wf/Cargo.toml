@@ -1,0 +1,27 @@
+[package]
+name = "wf"
+version = "0.1.0"
+edition = "2021"
+authors = ["Eden operator"]
+description = "Local workflow orchestrator and ultracode verification harness. Replaces the removed Workflow tool and ultracode server flag with a file-protocol orchestrator that compiles locally and emits manifests for the main-loop agent to fan out."
+license = "MIT"
+
+[[bin]]
+name = "wf"
+path = "src/main.rs"
+
+# Caret pins (major-locked). Cargo.lock captures the exact resolved set and
+# is committed alongside — this is a binary crate, so a reproducible build
+# matters more than letting downstream applications pick their own versions.
+[dependencies]
+anyhow = "1"
+clap = { version = "4", features = ["derive"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+toml = "0.8"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = true

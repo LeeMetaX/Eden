@@ -1,0 +1,60 @@
+name = "socket-surface-check"
+description = "Passive read-only surface check of this session's /tmp/cc-socks/<pid>.sock listener"
+ultracode = true
+
+[rules]
+lenses = ["reproduce", "refute"]
+discovery_rounds = 2
+dry_streak = 2
+critic = true
+findings_path = "$.checks"
+
+[[phases]]
+name = "Survey"
+
+[[phases.agents]]
+id = "exposure"
+prompt = """
+Scope: read-only surface check of /tmp/cc-socks/<claude-pid>.sock. Hard rules:
+- Do NOT connect to, write to, or send data to any socket.
+- Do NOT signal, kill, attach to, or modify any process.
+- Do NOT read /proc/<pid>/environ values; report variable NAMES only.
+
+Dimension: FILESYSTEM EXPOSURE. Check owner / group / octal mode of the socket and its parent;
+ACLs if getfacl is installed else record absent; filesystem type of /tmp (findmnt); traverse
+bits on every parent from / down; hard or symbolic links to the socket.
+
+Return a JSON object: {"checks": [{"id": "...", "item": "...", "result": "finding"|"info"|"pass",
+"command": "...", "evidence": "..."}, ...]}.
+"""
+schema = "checks"
+
+[[phases.agents]]
+id = "listener"
+prompt = """
+Scope: same as agent 'exposure'. Dimension: LISTENER AND PEERS.
+
+Decode every /proc/net/unix row referencing the socket path. Identify every process holding an
+fd on the matching socket inode (scan /proc/[0-9]*/fd). Report pid, uid, comm, cmdline (argv
+only, environ NEVER). Count connected rows (St 03) and attribute each to the listener where
+possible.
+
+Return a JSON object shaped like agent 'exposure' does.
+"""
+schema = "checks"
+
+[[phases.agents]]
+id = "isolation"
+prompt = """
+Scope: same as agent 'exposure'. Dimension: PROCESS ISOLATION of the claude pid.
+
+Check /proc/<pid>/status: Uid, Gid, PPid, CapInh/Prm/Eff/Bnd/Amb, NoNewPrivs, Seccomp,
+TracerPid. Decode caps with capsh if installed, else raw hex. Compare namespaces with pid 1
+and self. Read /proc/<pid>/cgroup. Do NOT read /proc/<pid>/environ values.
+
+Return a JSON object shaped like agent 'exposure' does.
+"""
+schema = "checks"
+
+[schemas.checks]
+required = ["checks"]
