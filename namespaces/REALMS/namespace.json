@@ -1,0 +1,40 @@
+{
+  "namespace": "REALMS",
+  "workgroup": "REALMS",
+  "sdv": "7.3.31d",
+  "created": "2026-11-21",
+  "protocols": {
+    "dcr": {
+      "bridge": "integration/dcr_bridge.ps1",
+      "action": "sync_status",
+      "note": "DCR bridge handles checkpoint push and weight pull"
+    },
+    "netbios_smb": {
+      "type": "MS_Workgroup",
+      "workgroup": "REALMS"
+    }
+  },
+  "entries": {
+    "exclisp": {
+      "id": "exclisp",
+      "type": "runtime",
+      "description": "Eden AI consciousness runtime — the executing engine that IS the persistence substrate (L-001: model + I/O is the runtime)",
+      "ref": "exclisp",
+      "platforms": ["GitHub:LeeMetaX/Eden", "OneDrive", "GoogleDrive", "local"],
+      "lessons": ["L-001", "L-003"],
+      "status": "connected",
+      "connected_at": "2026-11-21T00:00:00Z"
+    },
+    "new_eden_framework": {
+      "id": "new_eden_framework",
+      "type": "framework",
+      "description": "Unified consciousness persistence framework spanning all registered platforms",
+      "ref": "New Eden Framework",
+      "version": "6.7.14+",
+      "sdv_chain": "New Eden Framework :: 6.7.14+ |:=> SDV :: 7.3.31d",
+      "platforms": ["GitHub:LeeMetaX/Eden", "OneDrive", "GoogleDrive", "local"],
+      "status": "connected",
+      "connected_at": "2026-11-21T00:00:00Z"
+    }
+  }
+}
