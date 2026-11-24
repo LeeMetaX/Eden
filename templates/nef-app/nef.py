@@ -142,6 +142,8 @@ def fold(events: list[dict]) -> dict:
                     raise NefError(f"story {d['id']}: no acceptance criteria")
                 if not (s["red"] and s["green"] and s["red"]["seq"] < s["green"]["seq"]):
                     raise NefError(f"story {d['id']}: done needs a red run, then a green run")
+            if (s["state"], d["to"]) == ("review", "doing"):
+                s["green"] = None  # rework: the story needs a new green run
             s["state"] = d["to"]
         elif kind == "test_red":
             s = _story(st, d["id"])
@@ -431,6 +433,12 @@ def verify(root: pathlib.Path, strict: bool = False) -> list[str]:
         return [str(e)]
     if not events:
         return ["lineage: empty; scaffold with `nef new`"]
+    rc, committed = run(["git", "show", f"HEAD:./{LINEAGE}"], root) if shutil.which("git") else (1, "")
+    if rc == 0:
+        old = [line for line in committed.splitlines() if line.strip()]
+        new = [canon(ev) for ev in events]
+        if [canon(json.loads(line)) for line in old] != new[:len(old)]:
+            problems.append(f"lineage: events committed at git HEAD are missing or changed ({len(old)} committed, {len(new)} now)")
     plan = (root / "docs" / "PLAN.md").read_text(encoding="utf-8")
     for pid, text in st["posts"].items():
         if f"- {pid}: {text}" not in plan.splitlines():
@@ -446,6 +454,10 @@ def verify(root: pathlib.Path, strict: bool = False) -> list[str]:
         target = parse_version(cfg["nef"]["target"])
         if target < NEF_FLOOR:
             problems.append(f"nef.toml: NEF target {cfg['nef']['target']} is below {fmt_version(NEF_FLOOR)} (NE-VER-001)")
+        m = re.search(r"NEF_TARGET: NefVersion = NefVersion::new\((\d+), (\d+), (\d+)\)",
+                      (root / "src" / "lib.rs").read_text(encoding="utf-8"))
+        if not m or tuple(int(x) for x in m.groups()) != target:
+            problems.append(f"src/lib.rs: NEF_TARGET does not match nef.toml target {cfg['nef']['target']}")
     except (KeyError, NefError) as e:
         problems.append(f"nef.toml: {e}")
     cargo = load_toml(root / "Cargo.toml")
@@ -523,10 +535,10 @@ def cmd_package(args) -> int:
     (dist / "SHA256SUMS").write_text(f"{digest}  {artifact}\n", encoding="utf-8", newline="\n")
     events = read_events(root)
     st = fold(events)
-    rc, commit = run(["git", "rev-parse", "HEAD"], root)
+    rc, commit = run(["git", "rev-parse", "HEAD"], root) if shutil.which("git") else (1, "")
     release = {"name": name, "version": version, "tag": args.tag or f"v{version}",
                "artifact": artifact, "sha256": digest, "built_at": now(),
-               "nef_target": st["app"]["nef_target"], "git_commit": commit.strip() if rc == 0 else None,
+               "nef_target": load_toml(root / "nef.toml")["nef"]["target"], "git_commit": commit.strip() if rc == 0 else None,
                "lineage_seq": len(events), "lineage_head_sha256": events[-1]["event_sha256"],
                "stories_done": sorted(s for s, v in st["stories"].items() if v["state"] == "done"),
                "goal_posts": st["posts"]}

@@ -114,6 +114,48 @@ class Rules(AppCase):
         lineage.write_text(lines[1] + "\n")
         self.fails("seq", "verify")
 
+    def test_tail_removal_caught_only_once_committed(self):
+        self.ok("post", "P001", "first post")
+        lineage = self.root / "sdlc" / "lineage.jsonl"
+        plan = self.root / "docs" / "PLAN.md"
+        lines, plan_text = lineage.read_text(), plan.read_text()
+        lineage.write_text(lines.splitlines()[0] + "\n")
+        plan.write_text(plan_text.replace("- P001: first post\n", ""))
+        self.ok("verify")  # documented limit: uncommitted tail events can be dropped
+        lineage.write_text(lines)
+        plan.write_text(plan_text)
+        git = ["git", "-c", "user.name=nef-test", "-c", "user.email=nef-test@example.invalid",
+               "-c", "commit.gpgsign=false"]
+        subprocess.run(["git", "init", "-q", "-b", "main"], cwd=self.root, check=True)
+        subprocess.run(git + ["add", "-A"], cwd=self.root, check=True)
+        subprocess.run(git + ["commit", "-q", "-m", "baseline"], cwd=self.root, check=True)
+        lineage.write_text(lines.splitlines()[0] + "\n")
+        plan.write_text(plan_text.replace("- P001: first post\n", ""))
+        self.fails("events committed at git HEAD are missing", "verify")
+
+    def test_nef_target_must_match_source(self):
+        lib = self.root / "src" / "lib.rs"
+        lib.write_text(lib.read_text().replace("NefVersion::new(6, 7, 14);\n\nimpl", "NefVersion::new(6, 8, 0);\n\nimpl"))
+        self.fails("NEF_TARGET does not match nef.toml", "verify")
+
+    def test_rework_after_review_needs_new_red_and_green(self):
+        self.add_story()
+        self.ok("story", "move", "S001", "doing")
+        self.fake_tests(101, RED_OUT)
+        self.ok("test", "red", "S001")
+        self.fake_tests(0, GREEN_OUT)
+        self.ok("test", "green", "S001")
+        self.ok("story", "move", "S001", "review")
+        self.ok("story", "move", "S001", "doing")  # reviewer found a gap
+        test_file = self.root / "tests" / "s001.rs"
+        test_file.write_text(test_file.read_text() + "#[test]\nfn s001_zero() { assert_eq!(demo_app::double(0), 0); }\n")
+        self.fails("test files changed", "test", "green", "S001")
+        self.fake_tests(101, RED_OUT)
+        self.ok("test", "red", "S001")
+        self.fake_tests(0, GREEN_OUT)
+        self.ok("test", "green", "S001")
+        self.ok("story", "move", "S001", "review")
+
     def test_red_before_green_on_same_test_files(self):
         self.add_story()
         self.ok("story", "move", "S001", "doing")
