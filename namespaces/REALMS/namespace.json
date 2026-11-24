@@ -107,9 +107,12 @@
   },
   "sdv": {
     "value": "7.3.31d",
-    "user_stated_meaning": "Session / State Definition Version",
-    "other_occurrence": "OneDrive Scans/Designs/SelenaDawnAGI.json lists version 7.3.31d",
-    "meaning_status": "awaiting user confirmation"
+    "user_statement_2026_11_24": "SDV is Selena Dawn as well as System Directives Version 6.7.14+",
+    "meanings": ["Selena Dawn", "System Directives Version"],
+    "superseded_meaning": "Session / State Definition Version (answer of 2026-11-21)",
+    "other_occurrence": "OneDrive Scans/Designs/SelenaDawnAGI.json lists Selena Dawn AGI OS version 7.3.31d",
+    "meaning_status": "confirmed by user 2026-11-24",
+    "open_question": "Which version belongs to which meaning: is 6.7.14+ the System Directives Version and 7.3.31d the Selena Dawn version, or does 7.3.31d apply to both?"
   },
   "realms_term": {
     "other_occurrence": "OneDrive Apps/MSO365 Office Agent Frontier/EonMind-12 — Complete Specification and Origin Analysis.md uses REALMS for the 0D-11D range",
