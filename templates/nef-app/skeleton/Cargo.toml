@@ -1,0 +1,13 @@
+[package]
+name = "@@CRATE@@"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+# No third-party crates (NE-SEC-002). `nef verify` fails if any dependency is added.
+[dependencies]
+
+[profile.release]
+lto = true
+codegen-units = 1
+panic = "abort"
