@@ -1,0 +1,14 @@
+name: nef-template
+on:
+  push:
+    paths: ["templates/nef-app/**", ".github/workflows/nef-template.yml"]
+  pull_request:
+    paths: ["templates/nef-app/**", ".github/workflows/nef-template.yml"]
+jobs:
+  template:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: tool tests, scaffold, story red to green, package
+        run: python3 -m unittest -v test_nef.py
+        working-directory: templates/nef-app
