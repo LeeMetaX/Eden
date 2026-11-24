@@ -14,7 +14,9 @@ Defaults chosen when the template was built (2026-11-24). Each one can be change
 | D8 | Goal posts cannot be replaced, and their lines in `docs/PLAN.md` are checked against the lineage. | "The Goal Post can NEVER be moved once placed" (OneDrive LETTER_TO_NEXT_TURNS.md) |
 | D9 | Deploy target is a GitHub release built by Actions on tag `v*`, with `SHA256SUMS` and `RELEASE.json`. | apps live on GitHub; needs no secret beyond the workflow token |
 | D10 | Placeholders use `@@NAME@@`, so `${{ ... }}` in workflows is untouched. | tested in `test_nef.py` |
-| D11 | Board states are todo, doing, review, done; one open sprint at a time; points are integers. | standard Scrum/Kanban flow |
+| D11 | Board states are todo, doing, review, done; one open sprint at a time; points are integers. Moving a story from review back to doing clears its green run. | standard Scrum/Kanban flow |
+| D12 | `verify` checks that events committed at git HEAD are still present and unchanged; uncommitted trailing events are not anchored. | git is the substrate (Eden L-003) |
+| D13 | Skeleton files are forced to LF (`.gitattributes`) so test-file hashes match across checkouts. | red/green hash comparison |
 
 ## Open
 

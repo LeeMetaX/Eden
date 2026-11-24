@@ -43,7 +43,7 @@ On Windows use `py tools/nef.py ...`.
 - Tests come first: `done` needs a failing red run, then a passing green run of the same test files.
 - Every done story traces to a requirement listed in `docs/TEST_PLAN.md`.
 - NEF target at or above 6.7.14; no third-party crates; no `f32`/`f64` in `src/` or `tests/`.
-- Any edit to `sdlc/lineage.jsonl` breaks the hash chain and fails `verify`.
+- `verify` fails if a line of `sdlc/lineage.jsonl` is edited, reordered or removed mid-file, or if events committed at git HEAD are missing. Removing uncommitted trailing events is not detectable locally; commit the lineage with each change, and compare `RELEASE.json` lineage heads for releases.
 
 ## Ship
 

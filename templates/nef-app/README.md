@@ -6,7 +6,7 @@ Scaffolds a production-ready app with plan, design, unit tests, agile SDLC track
 python3 templates/nef-app/nef.py new <app-name> --dest <parent-dir> [--nef 6.7.14] [--git]
 ```
 
-Requires Python 3.11+ (standard library only) and, for builds, Rust `cargo`. On Windows use `py` in place of `python3`.
+Requires Python 3.11+ (standard library only) and, for builds, Rust `cargo`. Tested on Linux (locally and on GitHub Actions). Windows is untested; there, use `py` in place of `python3`.
 
 ## What a scaffolded app contains
 
@@ -44,7 +44,7 @@ Each SDLC change appends one line to `sdlc/lineage.jsonl`, for example:
 ..:: |S001_doing| ( AS / . \ IS ) |S001_red| ::.. .
 ```
 
-Each line carries `seq`, `prev_event_sha256` and `event_sha256` (sha256 of the canonical JSON of the event without that field). Editing, reordering or deleting a line fails `verify`.
+Each line carries `seq`, `prev_event_sha256` and `event_sha256` (sha256 of the canonical JSON of the event without that field). `verify` fails on an edited or reordered line, a line removed mid-file, and any event committed at git HEAD that is missing or changed. Removing uncommitted trailing events cannot be detected locally; commit the lineage with each change. Each release records its lineage head in `RELEASE.json`.
 
 ## Tests
 

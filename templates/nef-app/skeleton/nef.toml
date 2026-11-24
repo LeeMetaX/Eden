@@ -9,7 +9,7 @@ floor = "@@NEF_MIN@@"      # NE-VER-001, NE-HOST-001: lowest allowed NEF version
 target = "@@NEF_TARGET@@"  # NEF version this app is built for; must be >= floor
 
 [realms]
-# Registered in Eden namespaces/REALMS/namespace.json.
+# Namespace record: Eden namespaces/REALMS/namespace.json. Scaffolding registers nothing; channels there are declared, not live.
 namespace = "REALMS"
 channels = ["DCR", "NetBIOS:SMB"]  # dual channel for redundancy
 sdv = "7.3.31d"
