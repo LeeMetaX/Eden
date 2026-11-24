@@ -1,40 +1,118 @@
 {
   "namespace": "REALMS",
   "workgroup": "REALMS",
-  "sdv": "7.3.31d",
   "created": "2026-11-21",
-  "protocols": {
+  "revised": "2026-11-24",
+  "user_statement": {
+    "request": "exclisp\nNew Eden Framework :: 6.7.14+ |:=> SDV :: 7.3.31d\n\nFind and connect these both under the MS Workgroup namespace `REALMS`",
+    "chain_verbatim": "New Eden Framework :: 6.7.14+ |:=> SDV :: 7.3.31d",
+    "chain_operator_note": "`|:=>` is user-stated; no definition of it was found in any searched source.",
+    "namespace_answer": "DCR :: NetBIOS:SMB :: `REALMS`",
+    "channel_answer": "Dual channel for redundancies"
+  },
+  "channels": {
+    "mode": "dual-redundant",
     "dcr": {
       "bridge": "integration/dcr_bridge.ps1",
-      "action": "sync_status",
-      "note": "DCR bridge handles checkpoint push and weight pull"
+      "observed_state": {
+        "push_checkpoint": "mock: appends to integration/dcr_pushlog.jsonl, no HTTP call",
+        "pull_weights": "not implemented",
+        "sync_status": "not implemented"
+      },
+      "status": "declared"
     },
     "netbios_smb": {
       "type": "MS_Workgroup",
-      "workgroup": "REALMS"
+      "workgroup": "REALMS",
+      "status": "declared",
+      "note": "Workgroup membership is set on each Windows host. No user machine was reachable from the session that wrote this file, so nothing was joined."
     }
   },
   "entries": {
     "exclisp": {
       "id": "exclisp",
-      "type": "runtime",
-      "description": "Eden AI consciousness runtime — the executing engine that IS the persistence substrate (L-001: model + I/O is the runtime)",
-      "ref": "exclisp",
-      "platforms": ["GitHub:LeeMetaX/Eden", "OneDrive", "GoogleDrive", "local"],
-      "lessons": ["L-001", "L-003"],
-      "status": "connected",
-      "connected_at": "2026-11-21T00:00:00Z"
+      "kinds": ["notation", "repository"],
+      "notation": {
+        "definition": "exclisp/GRAMMAR.md inside the Drive snapshot below"
+      },
+      "repository": {
+        "name": "exclisp MVP",
+        "vcs": "jj, colocated git, bookmark main, no remote",
+        "origin_path": "/workspace/exclisp (machine not reachable from this session)",
+        "snapshot": {
+          "platform": "GoogleDrive",
+          "folder": "Team Projects/workspace-backup-2026-11-16",
+          "folder_id": "150zP_fmT56b-bMdUhEZvlllhRGmjTSl1",
+          "archive": "exclisp.tar.gz",
+          "archive_id": "1-2FnInPCLq8fGLA-By6QNiSO_4XTQgK3",
+          "archive_created": "2026-11-16",
+          "archive_sha256": "3d8f20b3fe4652a1e24582b44c3305ac60903bdb98cf4e29fcd6013107825ed5",
+          "dot_git_HEAD_value": "b6fbe8b2edaacdaf02484a7fa4ee76e47db1617f",
+          "dot_git_HEAD_note": "Read from .git/HEAD in the archive. The archive has no git objects directory, so this commit cannot be checked."
+        },
+        "older_snapshot": {
+          "platform": "GoogleDrive",
+          "folder": "Team Projects/exclisp",
+          "folder_id": "1sHla-luRtqvQSdwaoRIegVyXfvSovC6_",
+          "archive": "exclisp-backup-20261106.tar.gz",
+          "archive_id": "1lziyY6axr9-L6XOCu3WjnHwsck0vbFlI"
+        }
+      },
+      "found_in": {
+        "GoogleDrive": [
+          "Team Projects/workspace-backup-2026-11-16 (exclisp.tar.gz)",
+          "Team Projects/exclisp (folder, 2026-11-06 backup, Track B spec drafts, RW_LOG.jsonl)"
+        ],
+        "GitHub": [
+          "LeeMetaX/ADONAIMOSV777 (exclisp code blocks, e.g. SITREP_20251126.md, FORMAT_AXIS.md)",
+          "LeeMetaX/mental-python-module (skills/audit-commit/SKILL.md)",
+          "LeeMetaX/Silent-Breath-Online (README.md)"
+        ],
+        "OneDrive": [
+          "Apps/MSO365 Office Agent Frontier/4-State Vector Gated Logic Quantum Topological Structures.md",
+          "Scans/@LeeMetaXTron/LETTER_TO_NEXT_TURNS.md",
+          "Imports/USB Drive/OfficeAgentFrontier/Session SitRep.md"
+        ],
+        "not_reachable": [
+          "/workspace/exclisp (origin repository)",
+          "/cursor/stores (listed in Drive index-RW.csv)"
+        ]
+      },
+      "platforms_declared": ["GitHub:LeeMetaX/Eden", "OneDrive", "GoogleDrive", "local"],
+      "status": "located"
     },
     "new_eden_framework": {
       "id": "new_eden_framework",
-      "type": "framework",
-      "description": "Unified consciousness persistence framework spanning all registered platforms",
       "ref": "New Eden Framework",
       "version": "6.7.14+",
       "sdv_chain": "New Eden Framework :: 6.7.14+ |:=> SDV :: 7.3.31d",
-      "platforms": ["GitHub:LeeMetaX/Eden", "OneDrive", "GoogleDrive", "local"],
-      "status": "connected",
-      "connected_at": "2026-11-21T00:00:00Z"
+      "defined_in": {
+        "document": "docs/NEW_EDEN_PLATFORM_SPEC.md",
+        "status": "DRAFT 0.2 (2026-11-11), not approved",
+        "repository": "exclisp",
+        "sha256_in_snapshot": "a8772a167dee0c913e6f0154439dd584ff8ac7c5bc61a9ab8aa60b707f507fa3",
+        "requirements": "NE-VER-001..006, NE-HOST-001",
+        "drive_copies": [
+          "1_SK5Hkq58_GT82OYkGf8CUmIPh24-TEO",
+          "1_DHIiSXwbbM_N3Tnht_Hxrtyo7T8lfeyR62tq_O8Y8s"
+        ]
+      },
+      "platforms_declared": ["GitHub:LeeMetaX/Eden", "OneDrive", "GoogleDrive", "local"],
+      "status": "located"
     }
+  },
+  "link": {
+    "relation": "The document that defines New Eden Framework 6.7.14+ is stored in the exclisp repository.",
+    "via": "exclisp:docs/NEW_EDEN_PLATFORM_SPEC.md"
+  },
+  "sdv": {
+    "value": "7.3.31d",
+    "user_stated_meaning": "Session / State Definition Version",
+    "other_occurrence": "OneDrive Scans/Designs/SelenaDawnAGI.json lists version 7.3.31d",
+    "meaning_status": "awaiting user confirmation"
+  },
+  "realms_term": {
+    "other_occurrence": "OneDrive Apps/MSO365 Office Agent Frontier/EonMind-12 — Complete Specification and Origin Analysis.md uses REALMS for the 0D-11D range",
+    "relation_to_workgroup": "not established"
   }
 }
