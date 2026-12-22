@@ -1,7 +1,9 @@
 """Unit tests for integration/dcr_bridge.py."""
 
+import http.server
 import json
 import sys
+import threading
 import urllib.error
 from datetime import datetime, timezone
 from pathlib import Path
@@ -71,6 +73,60 @@ def make_bridge(eden, endpoint=None, api_key=None, transport=None):
         transport=transport or FakeTransport(),
         clock=lambda: FIXED_TIME,
     )
+
+
+class DcrServer:
+    """A real HTTP server on localhost, so the default transport is exercised too."""
+
+    def __init__(self):
+        self.reply = (200, {}, b"{}")
+        self.requests = []
+        outer = self
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def _handle(self):
+                body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
+                outer.requests.append({"method": self.command, "path": self.path, "body": body})
+                if isinstance(outer.reply, bytes):
+                    self.wfile.write(outer.reply)
+                    return
+                status, headers, payload = outer.reply
+                self.send_response(status)
+                for name, value in headers.items():
+                    self.send_header(name, value)
+                self.send_header("Content-Length", str(len(payload)))
+                self.end_headers()
+                self.wfile.write(payload)
+
+            do_GET = do_POST = _handle
+
+            def log_message(self, *args):
+                pass
+
+        self._server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.address = f"127.0.0.1:{self._server.server_port}"
+        self.url = f"http://{self.address}"
+        threading.Thread(target=self._server.serve_forever, kwargs={"poll_interval": 0.01},
+                         daemon=True).start()
+
+    def close(self):
+        self._server.shutdown()
+        self._server.server_close()
+
+
+@pytest.fixture
+def dcr(monkeypatch):
+    monkeypatch.setenv("no_proxy", "*")
+    monkeypatch.setenv("NO_PROXY", "*")
+    server = DcrServer()
+    yield server
+    server.close()
+
+
+def live_bridge(eden, endpoint):
+    """A bridge using the real UrllibTransport rather than the fake."""
+    return DcrBridge(eden_root=eden, endpoint=endpoint, env_file=eden / "nonexistent.env",
+                     clock=lambda: FIXED_TIME)
 
 
 # -- load_env ---------------------------------------------------------------
@@ -189,6 +245,60 @@ def test_push_missing_checkpoint_file_raises_and_logs_nothing(eden):
     assert not (eden / "integration" / "dcr_pushlog.jsonl").exists()
 
 
+# -- push_checkpoint over real HTTP -----------------------------------------
+
+
+def test_live_push_delivers_checkpoint(eden, dcr):
+    result = live_bridge(eden, dcr.url).push_checkpoint(write_checkpoint(eden))
+    assert result["status"] == "pushed"
+    assert dcr.requests[0]["path"] == "/checkpoint"
+    assert json.loads(dcr.requests[0]["body"]) == make_checkpoint()
+
+
+def test_live_push_accepts_endpoint_without_scheme(eden, dcr):
+    result = live_bridge(eden, dcr.address).push_checkpoint(write_checkpoint(eden))
+    assert result["status"] == "pushed"
+    assert result["endpoint"] == dcr.url
+
+
+@pytest.mark.parametrize("payload", [b"OK", b"", b"\xff\xfe not utf-8"])
+def test_live_push_succeeds_when_reply_is_not_json(eden, dcr, payload):
+    dcr.reply = (200, {}, payload)
+    result = live_bridge(eden, dcr.url).push_checkpoint(write_checkpoint(eden))
+    assert result["status"] == "pushed"
+
+
+def test_live_push_http_error_keeps_server_message(eden, dcr):
+    dcr.reply = (500, {}, b'{"error": "disk full"}')
+    result = live_bridge(eden, dcr.url).push_checkpoint(write_checkpoint(eden))
+    assert result["status"] == "push_failed"
+    assert "500" in result["detail"]
+    assert "disk full" in result["detail"]
+
+
+def test_live_push_long_error_body_is_truncated_in_log(eden, dcr):
+    dcr.reply = (502, {}, b"x" * 100_000)
+    result = live_bridge(eden, dcr.url).push_checkpoint(write_checkpoint(eden))
+    assert result["status"] == "push_failed"
+    assert len(result["detail"]) < 1000
+
+
+@pytest.mark.parametrize("code", [301, 302, 303, 307, 308])
+def test_live_push_redirect_is_a_failure_not_a_silent_get(eden, dcr, code):
+    dcr.reply = (code, {"Location": "/elsewhere"}, b"")
+    result = live_bridge(eden, dcr.url).push_checkpoint(write_checkpoint(eden))
+    assert result["status"] == "push_failed"
+    assert "/elsewhere" in result["detail"]
+    assert [r["method"] for r in dcr.requests] == ["POST"]
+
+
+def test_live_push_malformed_http_reply_is_logged(eden, dcr):
+    dcr.reply = b"this is not http\r\n\r\n"
+    result = live_bridge(eden, dcr.url).push_checkpoint(write_checkpoint(eden))
+    assert result["status"] == "push_failed"
+    assert (eden / "integration" / "dcr_pushlog.jsonl").is_file()
+
+
 # -- pull_weights -----------------------------------------------------------
 
 
@@ -228,6 +338,20 @@ def test_pull_weights_endpoint_failure_falls_back_to_offline(eden):
     assert result["source"] == "derived_offline"
 
 
+@pytest.mark.parametrize("reply, reason", [
+    ((200, {}, b"<html>login</html>"), "login"),
+    ((503, {}, b'{"error": "warming up"}'), "warming up"),
+])
+def test_live_pull_weights_unusable_reply_falls_back_and_says_why(eden, dcr, reply, reason):
+    dcr.reply = reply
+    write_checkpoint(eden)
+    result = live_bridge(eden, dcr.url).pull_weights()
+    assert result["source"] == "derived_offline"
+    assert reason in result["detail"]
+    weights = json.loads(Path(result["output_file"]).read_text())
+    assert weights["schema"] == "eden.weights.v1"
+
+
 def test_pull_weights_no_endpoint_no_checkpoint_raises(eden):
     bridge = make_bridge(eden)
     with pytest.raises(FileNotFoundError):
@@ -259,7 +383,8 @@ def test_sync_status_empty_state(eden):
 
 
 def test_sync_status_reports_pending_then_pushed(eden):
-    bridge = make_bridge(eden)
+    transport = FakeTransport([{"status": 200, "body": None}])
+    bridge = make_bridge(eden, endpoint="http://dcr:9000", transport=transport)
     path = write_checkpoint(eden)
 
     before = bridge.sync_status()
@@ -271,8 +396,47 @@ def test_sync_status_reports_pending_then_pushed(eden):
     after = bridge.sync_status()
     assert after["pending_checkpoint_ids"] == []
     assert after["pushed_checkpoints"] == 1
-    assert after["last_push_status"] == "mock_logged"
+    assert after["last_push_status"] == "pushed"
     assert after["last_push_timestamp"] == FIXED_TIME.isoformat()
+
+
+def test_sync_status_failed_push_stays_pending_until_retry_lands(eden):
+    transport = FakeTransport([{"status": 500, "body": None}, {"status": 200, "body": None}])
+    bridge = make_bridge(eden, endpoint="http://dcr:9000", transport=transport)
+    path = write_checkpoint(eden)
+
+    bridge.push_checkpoint(path)
+    failed = bridge.sync_status()
+    assert failed["pending_checkpoint_ids"] == ["ckpt-001"]
+    assert failed["pushed_checkpoints"] == 0
+    assert failed["last_push_status"] == "push_failed"
+
+    bridge.push_checkpoint(path)
+    assert bridge.sync_status()["pending_checkpoint_ids"] == []
+
+
+def test_sync_status_offline_push_stays_pending(eden):
+    bridge = make_bridge(eden)
+    bridge.push_checkpoint(write_checkpoint(eden))
+    status = bridge.sync_status()
+    assert status["pending_checkpoint_ids"] == ["ckpt-001"]
+    assert status["last_push_status"] == "mock_logged"
+
+
+def test_sync_status_entry_from_old_mock_bridge_stays_pending(eden):
+    """The PowerShell mock wrote no status field, and never sent anything."""
+    bridge = make_bridge(eden)
+    write_checkpoint(eden)
+    bridge.pushlog_path.write_text(
+        '{"action":"push_checkpoint","turn_number":4,"timestamp":"2025-12-06T01:06:39-06:00",'
+        '"gradient_state":{},"checkpoint_id":"ckpt-001","session_id":"sess-001",'
+        '"endpoint":"localhost:8080"}\n',
+        encoding="utf-8",
+    )
+    status = bridge.sync_status()
+    assert status["log_entries"] == 1
+    assert status["pushed_checkpoints"] == 0
+    assert status["pending_checkpoint_ids"] == ["ckpt-001"]
 
 
 def test_sync_status_tolerates_corrupt_log_lines(eden):

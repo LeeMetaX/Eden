@@ -7,8 +7,9 @@ Actions:
                      offline mock logging when no endpoint/network is available).
     pull_weights     Fetch DCR-shaped weights, or derive a deterministic
                      offline weight delta from the latest checkpoint.
-    sync_status      Reconcile state/checkpoints/ against the pushlog and
-                     report what has and hasn't been pushed.
+    sync_status      Reconcile state/checkpoints/ against the pushlog. Only a
+                     push the endpoint accepted counts; failed and offline
+                     (mock_logged) attempts leave the checkpoint pending.
 
 Every action appends an audit entry to integration/dcr_pushlog.jsonl.
 
@@ -21,6 +22,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import http.client
 import json
 import re
 import sys
@@ -30,6 +32,11 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 REQUIRED_CHECKPOINT_FIELDS = ("checkpoint_id", "session_id", "turn_number", "gradient_state")
+
+MAX_DETAIL_CHARS = 500
+
+# BadStatusLine and friends derive from HTTPException, which is not an OSError.
+TRANSPORT_ERRORS = (OSError, ValueError, http.client.HTTPException)
 
 _ENV_LINE = re.compile(r"^([^#=][^=]*?)=(.*)$")
 
@@ -53,17 +60,69 @@ def load_env(path: Path) -> dict:
     return env
 
 
+def normalize_endpoint(endpoint: str | None) -> str:
+    """Trim an endpoint and default a bare host:port to http://."""
+    endpoint = (endpoint or "").strip().rstrip("/")
+    if endpoint and "://" not in endpoint:
+        endpoint = f"http://{endpoint}"
+    return endpoint
+
+
+def parse_body(raw: bytes):
+    """Decode a response body: JSON if it is JSON, else its text, None if empty."""
+    text = raw.decode("utf-8", errors="replace").strip()
+    if not text:
+        return None
+    try:
+        return json.loads(text)
+    except ValueError:
+        return text
+
+
+def is_success(response: dict) -> bool:
+    return 200 <= response["status"] < 300
+
+
+def describe_response(response: dict) -> str:
+    """One-line summary for the pushlog: status plus the server's own message."""
+    body = response.get("body")
+    if body is None:
+        return f"HTTP {response['status']}"
+    text = body if isinstance(body, str) else json.dumps(body)
+    return f"HTTP {response['status']}: {text}"[:MAX_DETAIL_CHARS]
+
+
+class _GetOnlyRedirects(urllib.request.HTTPRedirectHandler):
+    """urllib replays a redirected POST as a bodiless GET, which would report a
+    checkpoint as delivered when it was dropped. Surface the 3xx instead."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if req.get_method() != "GET":
+            return None
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
 class UrllibTransport:
-    """Default HTTP transport. Tests inject a fake with the same interface."""
+    """Default HTTP transport. Tests inject a fake with the same interface.
+
+    Returns {"status", "body"} for every HTTP response, including 3xx-5xx;
+    raises one of TRANSPORT_ERRORS only when there is no usable response.
+    """
 
     def __init__(self, timeout: float = 10.0):
         self.timeout = timeout
+        self._opener = urllib.request.build_opener(_GetOnlyRedirects)
 
     def request(self, method: str, url: str, headers: dict, body: bytes | None = None) -> dict:
         req = urllib.request.Request(url, data=body, headers=headers, method=method)
-        with urllib.request.urlopen(req, timeout=self.timeout) as resp:
-            payload = resp.read().decode("utf-8")
-            return {"status": resp.status, "body": json.loads(payload) if payload else None}
+        try:
+            with self._opener.open(req, timeout=self.timeout) as resp:
+                return {"status": resp.status, "body": parse_body(resp.read())}
+        except urllib.error.HTTPError as exc:
+            with exc:
+                location = exc.headers.get("Location") if 300 <= exc.code < 400 else None
+                body = f"redirected to {location}" if location else parse_body(exc.read())
+                return {"status": exc.code, "body": body}
 
 
 class DcrBridge:
@@ -91,7 +150,7 @@ class DcrBridge:
             if candidate and Path(candidate).is_file():
                 env = load_env(Path(candidate))
                 break
-        self.endpoint = (endpoint or env.get("DCR_ENDPOINT") or "").rstrip("/")
+        self.endpoint = normalize_endpoint(endpoint or env.get("DCR_ENDPOINT"))
         self.api_key = api_key or env.get("DCR_API_KEY") or ""
 
     # -- helpers -----------------------------------------------------------
@@ -156,12 +215,10 @@ class DcrBridge:
                 response = self.transport.request(
                     "POST", f"{self.endpoint}/checkpoint", self._headers(), body
                 )
-                if 200 <= response["status"] < 300:
-                    status, detail = "pushed", f"HTTP {response['status']}"
-                else:
-                    status, detail = "push_failed", f"HTTP {response['status']}"
-            except (urllib.error.URLError, OSError, ValueError) as exc:
-                status, detail = "push_failed", str(exc)
+                status = "pushed" if is_success(response) else "push_failed"
+                detail = describe_response(response)
+            except TRANSPORT_ERRORS as exc:
+                status, detail = "push_failed", str(exc) or repr(exc)
 
         entry = {
             "timestamp": self._now_iso(),
@@ -181,16 +238,20 @@ class DcrBridge:
         """Fetch DCR-shaped weights, or derive them offline from the latest checkpoint."""
         source = None
         weights = None
+        detail = "no endpoint configured"
 
         if self.endpoint:
             try:
                 response = self.transport.request(
                     "GET", f"{self.endpoint}/weights", self._headers()
                 )
-                if 200 <= response["status"] < 300 and response["body"] is not None:
+                if is_success(response) and isinstance(response["body"], (dict, list)):
                     weights, source = response["body"], "dcr"
-            except (urllib.error.URLError, OSError, ValueError):
-                pass  # fall through to offline derivation
+                    detail = f"HTTP {response['status']}"
+                else:
+                    detail = f"unusable reply, {describe_response(response)}"
+            except TRANSPORT_ERRORS as exc:
+                detail = str(exc) or repr(exc)
 
         if weights is None:
             latest = self.latest_checkpoint()
@@ -210,6 +271,7 @@ class DcrBridge:
             "action": "pull_weights",
             "status": "pulled",
             "source": source,
+            "detail": detail,
             "output_file": str(out),
             "endpoint": self.endpoint or None,
         }
@@ -250,7 +312,8 @@ class DcrBridge:
         """Reconcile local checkpoints against the pushlog."""
         entries = self._read_log()
         pushes = [e for e in entries if e.get("action") == "push_checkpoint"]
-        pushed_ids = {e["checkpoint_id"] for e in pushes if e.get("checkpoint_id")}
+        # The old PowerShell mock wrote entries with no status and never sent them.
+        pushed_ids = {e.get("checkpoint_id") for e in pushes if e.get("status") == "pushed"}
 
         local = []
         for path in sorted(self.checkpoints_dir.glob("checkpoint_*.json")) if self.checkpoints_dir.is_dir() else []:

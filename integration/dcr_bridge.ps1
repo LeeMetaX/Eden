@@ -16,10 +16,26 @@ param(
 $EdenRoot = Split-Path -Parent $PSScriptRoot
 $BridgeScript = Join-Path $PSScriptRoot "dcr_bridge.py"
 
-$Python = Get-Command python3 -ErrorAction SilentlyContinue
-if (-not $Python) { $Python = Get-Command python -ErrorAction SilentlyContinue }
+# Windows ships python/python3 aliases that only open the Microsoft Store, so a
+# name on PATH proves nothing: run each candidate and keep the first that works.
+function Find-Python {
+    $Check = 'import sys; sys.exit(0 if sys.version_info >= (3, 7) else 1)'
+    foreach ($Name in 'python3', 'python', 'py') {
+        $Candidates = Get-Command $Name -CommandType Application -All -ErrorAction SilentlyContinue
+        foreach ($Candidate in $Candidates) {
+            try {
+                & $Candidate.Source -c $Check *> $null
+                if ($LASTEXITCODE -eq 0) { return $Candidate.Source }
+            } catch {
+                continue
+            }
+        }
+    }
+}
+
+$Python = Find-Python
 if (-not $Python) {
-    Write-Error "Python 3 is required to run the DCR bridge (integration/dcr_bridge.py)"
+    Write-Error "Python 3.7+ is required to run the DCR bridge (integration/dcr_bridge.py)"
     exit 1
 }
 
@@ -40,5 +56,5 @@ switch ($Action) {
     }
 }
 
-& $Python.Source @CliArgs
+& $Python @CliArgs
 exit $LASTEXITCODE
