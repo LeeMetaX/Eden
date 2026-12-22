@@ -85,7 +85,9 @@ class Scaffold(AppCase):
             if p.is_file() and ".git" not in p.parts:
                 self.assertNotRegex(p.read_text(encoding="utf-8", errors="replace"), r"@@[A-Z_]+@@", p)
         release = (self.root / ".github" / "workflows" / "release.yml").read_text()
-        self.assertIn('"${{ github.ref_name }}"', release)
+        self.assertIn("\n  workflow_dispatch:\n", release)
+        self.assertIn("github.ref_name == github.event.repository.default_branch", release)
+        self.assertIn('--target "$GITHUB_SHA"', release)
         self.assertIn("${{ github.token }}", release)
         self.assertTrue((self.root / "tools" / "nef.py").is_file())
         events = nef.read_events(self.root)
