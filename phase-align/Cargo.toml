@@ -1,0 +1,13 @@
+[package]
+name = "phase-align"
+version = "0.1.0"
+edition = "2021"
+description = "Coherent multi-TX phase/time alignment server for a single-clock SDR front-end"
+
+[[bin]]
+name = "phase-align"
+path = "src/main.rs"
+
+# No external dependencies: the default build runs the MOCK front-end so the
+# alignment math is verifiable with zero hardware. The real SoapySDR/UHD device
+# plugs into the `CoherentFrontend` trait (see src/frontend.rs) as a feature later.
