@@ -2,16 +2,25 @@ name: release
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
 permissions:
   contents: write
 jobs:
   release:
+    if: github.event_name == 'push' || github.ref_name == github.event.repository.default_branch
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
       - name: strict verify, test, build, package
-        run: python3 tools/nef.py package --tag "${{ github.ref_name }}"
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = push ]; then
+            python3 tools/nef.py package --tag "$GITHUB_REF_NAME"
+          else
+            python3 tools/nef.py package
+          fi
       - name: publish GitHub release
-        run: gh release create "${{ github.ref_name }}" dist/* --title "${{ github.ref_name }}" --notes-file dist/RELEASE.md
+        run: |
+          tag=$(jq -r .tag dist/RELEASE.json)
+          gh release create "$tag" dist/* --target "$GITHUB_SHA" --title "$tag" --notes-file dist/RELEASE.md
         env:
           GH_TOKEN: ${{ github.token }}

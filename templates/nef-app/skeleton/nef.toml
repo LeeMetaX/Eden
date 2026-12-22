@@ -15,4 +15,4 @@ channels = ["DCR", "NetBIOS:SMB"]  # dual channel for redundancy
 sdv = "7.3.31d"
 
 [deploy]
-target = "github-release"  # .github/workflows/release.yml on tag v<version>
+target = "github-release"  # .github/workflows/release.yml: Run workflow button, or tag v<version>

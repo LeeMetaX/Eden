@@ -18,7 +18,7 @@ Requires Python 3.11+ (standard library only) and, for builds, Rust `cargo`. Tes
 | Agile SDLC | stories, sprints, board, points in `sdlc/lineage.jsonl` | hash-chained exclisp events, `verify` |
 | Rules | NEF >= 6.7.14, no third-party crates, no floats, `EXCEPTIONS.md` | `verify` |
 | CI | `.github/workflows/ci.yml` runs `nef ci` on every push | GitHub Actions |
-| Deploy | `.github/workflows/release.yml` on tag `v*`: `nef package`, then GitHub release with binary, `SHA256SUMS`, `RELEASE.json` | GitHub Actions |
+| Deploy | `.github/workflows/release.yml` from the Run workflow button or on tag `v*`: `nef package`, then GitHub release with binary, `SHA256SUMS`, `RELEASE.json` | GitHub Actions |
 
 The app gets its own copy of the tool at `tools/nef.py`, so it does not depend on this repository after scaffolding.
 

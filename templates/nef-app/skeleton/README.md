@@ -15,7 +15,7 @@ New Eden Framework app, NEF @@NEF_TARGET@@ (floor @@NEF_MIN@@). Scaffolded @@DAT
 | `sdlc/lineage.jsonl` | append-only, hash-chained exclisp event log of every SDLC change |
 | `src/`, `tests/` | Rust, std only, integer arithmetic only |
 | `tools/nef.py` | SDLC tool (Python stdlib) |
-| `.github/workflows/` | `ci.yml` on every push, `release.yml` on tag `v*` |
+| `.github/workflows/` | `ci.yml` on every push, `release.yml` from the Run workflow button or on tag `v*` |
 
 ## SDLC loop
 
@@ -50,7 +50,8 @@ On Windows use `py tools/nef.py ...`.
 ```sh
 python3 tools/nef.py ci          # what CI runs on every push
 python3 tools/nef.py package     # release gate + dist/ with binary, SHA256SUMS, RELEASE.json
-git tag v0.1.0 && git push origin v0.1.0   # release.yml publishes the GitHub release
 ```
+
+Then, on GitHub: Actions > release > Run workflow, on the default branch. It creates the tag and the release with its files. Do not create the release on the Releases page.
 
 See `docs/RUNBOOK.md`.

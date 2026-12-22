@@ -31,9 +31,10 @@ python3 tools/nef.py ci
 ## Ship
 
 1. `python3 tools/nef.py package --tag v<version>` (release gate: strict verify, tests, locked build, `dist/`).
-2. `git tag v<version> && git push origin v<version>`; `.github/workflows/release.yml` publishes the GitHub release.
+2. Merge to the default branch. The user then clicks Actions > release > Run workflow on GitHub; `.github/workflows/release.yml` creates the tag and the GitHub release with its files. From a clone, `git tag v<version> && git push origin v<version>` does the same.
+3. Never create the release on the Releases page: the workflow then fails, and with immutable releases on, that version is locked without files.
 
-Tagging, pushing tags and publishing releases are outward-facing: confirm with the user first.
+Starting the release workflow, pushing tags and publishing releases are outward-facing: confirm with the user first.
 
 ## Rules
 
