@@ -92,14 +92,12 @@ def describe_response(response: dict) -> str:
     return f"HTTP {response['status']}: {text}"[:MAX_DETAIL_CHARS]
 
 
-class _GetOnlyRedirects(urllib.request.HTTPRedirectHandler):
-    """urllib replays a redirected POST as a bodiless GET, which would report a
-    checkpoint as delivered when it was dropped. Surface the 3xx instead."""
+class _NoRedirects(urllib.request.HTTPRedirectHandler):
+    """Surface a 3xx instead of following it. urllib replays a redirected POST as
+    an empty GET, dropping the checkpoint, and forwards the API key to any host."""
 
     def redirect_request(self, req, fp, code, msg, headers, newurl):
-        if req.get_method() != "GET":
-            return None
-        return super().redirect_request(req, fp, code, msg, headers, newurl)
+        return None
 
 
 class UrllibTransport:
@@ -111,7 +109,7 @@ class UrllibTransport:
 
     def __init__(self, timeout: float = 10.0):
         self.timeout = timeout
-        self._opener = urllib.request.build_opener(_GetOnlyRedirects)
+        self._opener = urllib.request.build_opener(_NoRedirects)
 
     def request(self, method: str, url: str, headers: dict, body: bytes | None = None) -> dict:
         req = urllib.request.Request(url, data=body, headers=headers, method=method)
@@ -147,8 +145,10 @@ class DcrBridge:
         env = {}
         candidates = [env_file] if env_file else [self.eden_root / ".env", self.eden_root.parent / ".env"]
         for candidate in candidates:
-            if candidate and Path(candidate).is_file():
-                env = load_env(Path(candidate))
+            # Take both values from one file, so a key never goes to another file's endpoint.
+            found = load_env(Path(candidate))
+            if "DCR_ENDPOINT" in found or "DCR_API_KEY" in found:
+                env = found
                 break
         self.endpoint = normalize_endpoint(endpoint or env.get("DCR_ENDPOINT"))
         self.api_key = api_key or env.get("DCR_API_KEY") or ""
@@ -178,9 +178,11 @@ class DcrBridge:
             if not line:
                 continue
             try:
-                entries.append(json.loads(line))
+                entry = json.loads(line)
             except json.JSONDecodeError:
                 continue  # tolerate a corrupt line rather than losing the log
+            if isinstance(entry, dict):
+                entries.append(entry)
         return entries
 
     @staticmethod
@@ -191,6 +193,8 @@ class DcrBridge:
             raise FileNotFoundError(f"checkpoint file not found: {path}")
         with path.open(encoding="utf-8-sig") as fh:
             data = json.load(fh)
+        if not isinstance(data, dict):
+            raise ValueError(f"checkpoint is not a JSON object: {path}")
         missing = [f for f in REQUIRED_CHECKPOINT_FIELDS if f not in data]
         if missing:
             raise ValueError(f"checkpoint missing required fields: {', '.join(missing)}")
@@ -315,12 +319,12 @@ class DcrBridge:
         # The old PowerShell mock wrote entries with no status and never sent them.
         pushed_ids = {e.get("checkpoint_id") for e in pushes if e.get("status") == "pushed"}
 
-        local = []
+        local, unreadable = [], []
         for path in sorted(self.checkpoints_dir.glob("checkpoint_*.json")) if self.checkpoints_dir.is_dir() else []:
             try:
                 local.append(self.load_checkpoint(path))
-            except (ValueError, json.JSONDecodeError):
-                continue
+            except (OSError, ValueError):
+                unreadable.append(path.name)
         local_ids = {c["checkpoint_id"] for c in local}
 
         return {
@@ -328,6 +332,7 @@ class DcrBridge:
             "endpoint": self.endpoint or None,
             "endpoint_configured": bool(self.endpoint),
             "local_checkpoints": len(local),
+            "unreadable_checkpoints": unreadable,
             "pushed_checkpoints": len(pushed_ids & local_ids),
             "pending_checkpoint_ids": sorted(local_ids - pushed_ids),
             "last_push_timestamp": pushes[-1].get("timestamp") if pushes else None,
@@ -360,12 +365,12 @@ def main(argv=None) -> int:
             result = bridge.pull_weights(args.output)
         else:
             result = bridge.sync_status()
-    except (FileNotFoundError, ValueError, json.JSONDecodeError) as exc:
+    except (OSError, ValueError) as exc:
         print(json.dumps({"error": str(exc)}), file=sys.stderr)
         return 1
 
     print(json.dumps(result, indent=2, sort_keys=True))
-    return 0
+    return 1 if result.get("status") == "push_failed" else 0
 
 
 if __name__ == "__main__":

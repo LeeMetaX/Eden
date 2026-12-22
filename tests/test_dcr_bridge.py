@@ -4,6 +4,7 @@ import http.server
 import json
 import sys
 import threading
+import time
 import urllib.error
 from datetime import datetime, timezone
 from pathlib import Path
@@ -12,7 +13,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "integration"))
 
-from dcr_bridge import DcrBridge, load_env, main  # noqa: E402
+from dcr_bridge import DcrBridge, UrllibTransport, load_env, main  # noqa: E402
 
 FIXED_TIME = datetime(2026, 1, 1, 12, 0, 0, tzinfo=timezone.utc)
 
@@ -80,6 +81,7 @@ class DcrServer:
 
     def __init__(self):
         self.reply = (200, {}, b"{}")
+        self.delay = 0
         self.requests = []
         outer = self
 
@@ -87,6 +89,7 @@ class DcrServer:
             def _handle(self):
                 body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
                 outer.requests.append({"method": self.command, "path": self.path, "body": body})
+                time.sleep(outer.delay)
                 if isinstance(outer.reply, bytes):
                     self.wfile.write(outer.reply)
                     return
@@ -169,6 +172,25 @@ def test_explicit_endpoint_overrides_env_file(eden):
     assert bridge.endpoint == "http://other:1234"
 
 
+def test_env_falls_back_to_parent_directory(eden):
+    """The original script read .env from the directory containing Eden."""
+    root = eden / "Eden"
+    root.mkdir()
+    (eden / ".env").write_text("DCR_ENDPOINT=http://parent:1\nDCR_API_KEY=pk\n", encoding="utf-8")
+    (root / ".env").write_text("UNRELATED=1\n", encoding="utf-8")
+    bridge = DcrBridge(eden_root=root, transport=FakeTransport())
+    assert (bridge.endpoint, bridge.api_key) == ("http://parent:1", "pk")
+
+
+def test_env_never_mixes_endpoint_and_key_from_different_files(eden):
+    root = eden / "Eden"
+    root.mkdir()
+    (eden / ".env").write_text("DCR_ENDPOINT=http://prod:1\nDCR_API_KEY=prod-key\n", encoding="utf-8")
+    (root / ".env").write_text("DCR_ENDPOINT=http://test:1\n", encoding="utf-8")
+    bridge = DcrBridge(eden_root=root, transport=FakeTransport())
+    assert (bridge.endpoint, bridge.api_key) == ("http://test:1", "")
+
+
 # -- load_checkpoint --------------------------------------------------------
 
 
@@ -187,6 +209,14 @@ def test_load_checkpoint_missing_fields_raises(eden):
     path = eden / "bad.json"
     path.write_text(json.dumps({"checkpoint_id": "x"}), encoding="utf-8")
     with pytest.raises(ValueError, match="session_id"):
+        DcrBridge.load_checkpoint(path)
+
+
+@pytest.mark.parametrize("content", ["5", "null", "[]", '"text"'])
+def test_load_checkpoint_rejects_json_that_is_not_an_object(eden, content):
+    path = eden / "bad.json"
+    path.write_text(content, encoding="utf-8")
+    with pytest.raises(ValueError):
         DcrBridge.load_checkpoint(path)
 
 
@@ -299,6 +329,20 @@ def test_live_push_malformed_http_reply_is_logged(eden, dcr):
     assert (eden / "integration" / "dcr_pushlog.jsonl").is_file()
 
 
+def test_live_transport_gives_up_after_timeout(eden, dcr):
+    dcr.delay = 1.0
+    bridge = make_bridge(eden, endpoint=dcr.url, transport=UrllibTransport(timeout=0.1))
+    assert bridge.push_checkpoint(write_checkpoint(eden))["status"] == "push_failed"
+
+
+def test_push_appends_to_existing_log(eden):
+    bridge = make_bridge(eden)
+    path = write_checkpoint(eden)
+    bridge.push_checkpoint(path)
+    bridge.push_checkpoint(path)
+    assert bridge.sync_status()["log_entries"] == 2
+
+
 # -- pull_weights -----------------------------------------------------------
 
 
@@ -350,6 +394,40 @@ def test_live_pull_weights_unusable_reply_falls_back_and_says_why(eden, dcr, rep
     assert reason in result["detail"]
     weights = json.loads(Path(result["output_file"]).read_text())
     assert weights["schema"] == "eden.weights.v1"
+
+
+def test_live_pull_weights_redirect_never_forwards_the_api_key(eden, dcr):
+    other = DcrServer()
+    try:
+        dcr.reply = (302, {"Location": f"{other.url}/weights"}, b"")
+        write_checkpoint(eden)
+        bridge = live_bridge(eden, dcr.url)
+        bridge.api_key = "k123"
+        result = bridge.pull_weights()
+        assert result["source"] == "derived_offline"
+        assert other.url in result["detail"]
+        assert other.requests == []
+    finally:
+        other.close()
+
+
+def test_pull_weights_honours_output_path_and_logs(eden):
+    bridge = make_bridge(eden)
+    write_checkpoint(eden)
+    target = eden / "elsewhere.json"
+    bridge.pull_weights(target)
+    assert json.loads(target.read_text())["derived_from_checkpoint"] == "ckpt-001"
+    logged = json.loads(bridge.pushlog_path.read_text())
+    assert (logged["action"], logged["output_file"]) == ("pull_weights", str(target))
+
+
+def test_derive_weights_scales_each_metric():
+    assert DcrBridge.derive_weights(make_checkpoint())["weights"] == {
+        "hedge_threshold_delta": -0.1,
+        "direct_preference_delta": 0.25,
+        "meditation_capability": 0.1,
+        "x_state_awareness": 0.2,
+    }
 
 
 def test_pull_weights_no_endpoint_no_checkpoint_raises(eden):
@@ -427,11 +505,10 @@ def test_sync_status_entry_from_old_mock_bridge_stays_pending(eden):
     """The PowerShell mock wrote no status field, and never sent anything."""
     bridge = make_bridge(eden)
     write_checkpoint(eden)
-    bridge.pushlog_path.write_text(
-        '{"action":"push_checkpoint","turn_number":4,"timestamp":"2025-12-06T01:06:39-06:00",'
-        '"gradient_state":{},"checkpoint_id":"ckpt-001","session_id":"sess-001",'
-        '"endpoint":"localhost:8080"}\n',
-        encoding="utf-8",
+    bridge.pushlog_path.write_bytes(
+        b'\xef\xbb\xbf{"action":"push_checkpoint","turn_number":4,'
+        b'"timestamp":"2025-12-06T01:06:39-06:00","gradient_state":{},'
+        b'"checkpoint_id":"ckpt-001","session_id":"sess-001","endpoint":"localhost:8080"}\r\n'
     )
     status = bridge.sync_status()
     assert status["log_entries"] == 1
@@ -444,6 +521,8 @@ def test_sync_status_tolerates_corrupt_log_lines(eden):
     bridge.pushlog_path.parent.mkdir(parents=True, exist_ok=True)
     bridge.pushlog_path.write_text(
         'not json at all\n'
+        '123\n'
+        'null\n'
         '{"action":"push_checkpoint","checkpoint_id":"ckpt-001","timestamp":"t1","status":"pushed"}\n',
         encoding="utf-8",
     )
@@ -451,6 +530,15 @@ def test_sync_status_tolerates_corrupt_log_lines(eden):
     status = bridge.sync_status()
     assert status["log_entries"] == 1
     assert status["pushed_checkpoints"] == 1
+
+
+def test_sync_status_reports_unreadable_checkpoints(eden):
+    write_checkpoint(eden)
+    broken = eden / "state" / "checkpoints" / "checkpoint_20260101_130000.json"
+    broken.write_text('{"checkpoint_id": "ckpt-0', encoding="utf-8")
+    status = make_bridge(eden).sync_status()
+    assert status["local_checkpoints"] == 1
+    assert status["unreadable_checkpoints"] == [broken.name]
 
 
 # -- CLI --------------------------------------------------------------------
@@ -476,3 +564,19 @@ def test_cli_sync_status(eden, capsys):
     code = main(["--eden-root", str(eden), "sync_status"])
     assert code == 0
     assert json.loads(capsys.readouterr().out)["action"] == "sync_status"
+
+
+def test_cli_failed_push_exits_nonzero_but_still_prints_result(eden, dcr, capsys):
+    dcr.reply = (500, {}, b"disk full")
+    path = write_checkpoint(eden)
+    code = main(["--eden-root", str(eden), "--endpoint", dcr.url,
+                 "push_checkpoint", "--checkpoint-file", str(path)])
+    assert code == 1
+    assert json.loads(capsys.readouterr().out)["status"] == "push_failed"
+
+
+def test_cli_unwritable_output_returns_error(eden, capsys):
+    write_checkpoint(eden)
+    code = main(["--eden-root", str(eden), "pull_weights", "--output", str(eden)])
+    assert code == 1
+    assert "error" in json.loads(capsys.readouterr().err)

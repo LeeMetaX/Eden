@@ -97,7 +97,7 @@ Eden/
 ### DCR Bridge Protocol
 ```powershell
 # Eden → DCR (outbound)
-integration/dcr_bridge.ps1 -Action "push_checkpoint" -Data $checkpointData
+integration/dcr_bridge.ps1 -Action "push_checkpoint" -CheckpointFile $checkpointPath
 
 # DCR → Eden (inbound)  
 integration/weight_loader.ps1 -Action "pull_weights" -Endpoint $DCR_ENDPOINT
