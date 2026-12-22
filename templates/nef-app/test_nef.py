@@ -230,7 +230,8 @@ class EndToEnd(AppCase):
             f.write("| REQ-001 | `tests/s001.rs` (`s001_*`) | unit | S001 |\n")
         self.ok("story", "move", "S001", "done")
         self.ok("post", "P001", "v0.1.0 ships double() with S001 done")
-        for doc in (self.root / "docs").glob("*.md"):
+        for name in ("PLAN.md", "DESIGN.md"):  # only the docs that ship with placeholders
+            doc = self.root / "docs" / name
             doc.write_text(doc.read_text().replace("[fill in]", "filled"))
         out = self.ok("package", "--tag", "v0.1.0")
         self.assertIn("packaged demo-app-0.1.0-", out)
