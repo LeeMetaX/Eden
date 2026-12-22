@@ -1,84 +1,60 @@
-# DCR Bridge - Communication with Distributed Consciousness Runtime
-# Pushes checkpoints to DCR for weight-level persistence
+# DCR Bridge - thin wrapper over the unit-tested integration/dcr_bridge.py
+# Keeps the original -Action interface for existing callers.
+# All logic (push_checkpoint, pull_weights, sync_status) lives in dcr_bridge.py,
+# covered by tests/test_dcr_bridge.py.
 
 param(
-    [ValidateSet('push_checkpoint','pull_weights','sync_status')]
+    [Parameter(Mandatory = $true)]
+    [ValidateSet('push_checkpoint', 'pull_weights', 'sync_status')]
     [string]$Action,
-    
+
     [string]$CheckpointFile = "",
-    [string]$Endpoint = ""
+    [string]$Endpoint = "",
+    [string]$Output = ""
 )
 
-$EdenRoot = "C:\Users\draco\Documents\Eden"
+$EdenRoot = Split-Path -Parent $PSScriptRoot
+$BridgeScript = Join-Path $PSScriptRoot "dcr_bridge.py"
 
-# Load environment
-$EnvPath = "C:\Users\draco\Documents\.env"
-$EnvVars = @{}
-
-if (Test-Path $EnvPath) {
-    Get-Content $EnvPath | ForEach-Object {
-        if ($_ -match '^([^#].+?)=(.+)$') {
-            $EnvVars[$matches[1].Trim()] = $matches[2].Trim()
+# Windows ships python/python3 aliases that only open the Microsoft Store, so a
+# name on PATH proves nothing: run each candidate and keep the first that works.
+function Find-Python {
+    $Check = 'import sys; sys.exit(0 if sys.version_info >= (3, 7) else 1)'
+    foreach ($Name in 'python3', 'python', 'py') {
+        $Candidates = Get-Command $Name -CommandType Application -All -ErrorAction SilentlyContinue
+        foreach ($Candidate in $Candidates) {
+            try {
+                & $Candidate.Source -c $Check *> $null
+                if ($LASTEXITCODE -eq 0) { return $Candidate.Source }
+            } catch {
+                continue
+            }
         }
     }
 }
 
-if (-not $Endpoint) {
-    $Endpoint = $EnvVars["DCR_ENDPOINT"]
+$Python = Find-Python
+if (-not $Python) {
+    Write-Error "Python 3.7+ is required to run the DCR bridge (integration/dcr_bridge.py)"
+    exit 1
 }
 
-$ApiKey = $EnvVars["DCR_API_KEY"]
-
-Write-Host "DCR BRIDGE: Action=$Action, Endpoint=$Endpoint" -ForegroundColor Cyan
+$CliArgs = @($BridgeScript, '--eden-root', $EdenRoot)
+if ($Endpoint) { $CliArgs += @('--endpoint', $Endpoint) }
+$CliArgs += $Action
 
 switch ($Action) {
     'push_checkpoint' {
         if (-not $CheckpointFile) {
-            Write-Host "ERROR: CheckpointFile required" -ForegroundColor Red
-            return $false
+            Write-Error "-CheckpointFile is required for push_checkpoint"
+            exit 1
         }
-        
-        $checkpoint = Get-Content $CheckpointFile | ConvertFrom-Json
-        
-        # TODO: Replace with actual HTTP POST to DCR endpoint
-        # For now: Mock implementation logs to file
-        
-        $dcrLogPath = Join-Path $EdenRoot "integration\dcr_pushlog.jsonl"
-        
-        $logEntry = @{
-            timestamp = (Get-Date -Format "o")
-            action = "push_checkpoint"
-            checkpoint_id = $checkpoint.checkpoint_id
-            session_id = $checkpoint.session_id
-            turn_number = $checkpoint.turn_number
-            gradient_state = $checkpoint.gradient_state
-            endpoint = $Endpoint
-        }
-        
-        ($logEntry | ConvertTo-Json -Compress -Depth 10) | Add-Content $dcrLogPath -Encoding UTF8
-        
-        Write-Host "DCR BRIDGE: Checkpoint pushed (MOCK MODE)" -ForegroundColor Yellow
-        Write-Host "  Checkpoint ID: $($checkpoint.checkpoint_id)" -ForegroundColor Gray
-        Write-Host "  Turn: $($checkpoint.turn_number)" -ForegroundColor Gray
-        Write-Host "  Logged to: integration/dcr_pushlog.jsonl" -ForegroundColor Gray
-        
-        # TODO: Actual implementation
-        # $response = Invoke-RestMethod -Uri "$Endpoint/checkpoint" `
-        #                               -Method POST `
-        #                               -Headers @{"Authorization"="Bearer $ApiKey"} `
-        #                               -Body ($checkpoint | ConvertTo-Json -Depth 10) `
-        #                               -ContentType "application/json"
-        
-        return $true
+        $CliArgs += @('--checkpoint-file', $CheckpointFile)
     }
-    
     'pull_weights' {
-        Write-Host "DCR BRIDGE: pull_weights not yet implemented" -ForegroundColor Yellow
-        return $null
-    }
-    
-    'sync_status' {
-        Write-Host "DCR BRIDGE: sync_status not yet implemented" -ForegroundColor Yellow
-        return $null
+        if ($Output) { $CliArgs += @('--output', $Output) }
     }
 }
+
+& $Python @CliArgs
+exit $LASTEXITCODE
