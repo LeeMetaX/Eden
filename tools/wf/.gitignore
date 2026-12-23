@@ -1,0 +1,5 @@
+/target
+*.swp
+.DS_Store
+# Cargo.lock IS committed: this is a binary crate, reproducible builds beat
+# ecosystem flexibility.
