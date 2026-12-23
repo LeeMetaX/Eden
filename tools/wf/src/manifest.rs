@@ -5,7 +5,7 @@
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use crate::plan::{AgentSpec, Plan, SchemaSpec};
 use crate::state::{NextSlot, State, WaveKind};
@@ -83,10 +83,6 @@ impl Manifest {
         let text = fs::read_to_string(&p).with_context(|| format!("reading {}", p.display()))?;
         serde_json::from_str(&text).with_context(|| format!("parsing {}", p.display()))
     }
-
-    pub fn results_dir(&self, run_dir: &Path) -> PathBuf {
-        run_dir.join(format!("wave-{:03}", self.wave)).join("results")
-    }
 }
 
 fn plan_manifest(plan: &Plan, phase_idx: usize, wave: u32, state: &State) -> Manifest {
@@ -94,7 +90,8 @@ fn plan_manifest(plan: &Plan, phase_idx: usize, wave: u32, state: &State) -> Man
     let agents = phase
         .agents
         .iter()
-        .map(|a| make_plan_agent(plan, phase, a, wave, None))
+        .enumerate()
+        .map(|(n, a)| make_plan_agent(plan, phase, a, wave, n, None))
         .collect();
     Manifest {
         run_id: state.run_id.clone(),
@@ -125,8 +122,9 @@ fn discovery_manifest(
     let agents: Vec<ManifestAgent> = phase
         .agents
         .iter()
-        .map(|a| {
-            let mut agent = make_plan_agent(plan, phase, a, wave, Some(round));
+        .enumerate()
+        .map(|(n, a)| {
+            let mut agent = make_plan_agent(plan, phase, a, wave, n, Some(round));
             agent.prompt = template::discovery_nudge(&a.prompt, round, seen_count);
             agent
         })
@@ -162,7 +160,7 @@ fn verify_manifest(
                 id: id.clone(),
                 label: format!("verify:{id}"),
                 prompt,
-                result_file: result_path(wave, &id),
+                result_file: result_path(wave, agents.len(), &id),
                 required_keys: vec![
                     "confirmed".to_string(),
                     "observed".to_string(),
@@ -208,7 +206,7 @@ fn critic_manifest(plan: &Plan, wave: u32, state: &State) -> Manifest {
             id: "critic".to_string(),
             label: "critic".to_string(),
             prompt,
-            result_file: result_path(wave, "critic"),
+            result_file: result_path(wave, 0, "critic"),
             required_keys: vec!["gaps".to_string()],
             finding_ref: None,
         }],
@@ -224,6 +222,7 @@ fn make_plan_agent(
     phase: &crate::plan::Phase,
     a: &AgentSpec,
     wave: u32,
+    index: usize,
     round: Option<u32>,
 ) -> ManifestAgent {
     let id = match round {
@@ -240,7 +239,7 @@ fn make_plan_agent(
                 None => format!("{}:{}", phase.name, a.id),
             }),
         prompt: a.prompt.clone(),
-        result_file: result_path(wave, &id),
+        result_file: result_path(wave, index, &id),
         required_keys: schema_required(plan, a),
         finding_ref: None,
     }
@@ -254,8 +253,10 @@ fn schema_required(plan: &Plan, a: &AgentSpec) -> Vec<String> {
         .unwrap_or_default()
 }
 
-fn result_path(wave: u32, agent_id: &str) -> String {
-    format!("wave-{:03}/results/{}.json", wave, sanitize(agent_id))
+/// The agent's position in the wave keeps files apart when two ids sanitize to
+/// the same text, or differ only by case on a case-insensitive filesystem.
+fn result_path(wave: u32, index: usize, agent_id: &str) -> String {
+    format!("wave-{:03}/results/{:02}-{}.json", wave, index, sanitize(agent_id))
 }
 
 fn sanitize(s: &str) -> String {

@@ -50,7 +50,7 @@ pub struct AgentSpec {
     pub label: Option<String>,
 }
 
-#[derive(Debug, Default, Deserialize)]
+#[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Rules {
     /// Lens prompts used when ultracode inserts a verify wave. `reproduce` and
@@ -80,6 +80,20 @@ pub struct Rules {
     /// `info`, `pass`). `$` means the result itself is the array.
     #[serde(default = "default_findings_path")]
     pub findings_path: String,
+}
+
+/// Must match the per-field serde defaults: this is what a plan with no
+/// `[rules]` table gets.
+impl Default for Rules {
+    fn default() -> Self {
+        Rules {
+            lenses: default_lenses(),
+            discovery_rounds: 0,
+            dry_streak: default_dry_streak(),
+            critic: default_true(),
+            findings_path: default_findings_path(),
+        }
+    }
 }
 
 #[derive(Debug, Deserialize)]

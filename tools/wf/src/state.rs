@@ -75,8 +75,7 @@ pub struct WaveRecord {
     /// before dedup; `new_findings` is after dedup against `seen_findings`.
     pub findings_count: usize,
     /// For plan and discovery waves: how many findings were new (not already
-    /// in `seen_findings`). Always equal to `findings_count` on the first
-    /// plan wave for a phase.
+    /// in `seen_findings`), counting a finding two agents both report once.
     pub new_findings: usize,
     pub verified_confirmed: usize,
     pub verified_refuted: usize,

@@ -8,7 +8,7 @@
 // enter discovery mode and keep looping until the dry streak hits the
 // configured cap OR discovery_rounds is exhausted.
 
-use anyhow::{Context, Result};
+use anyhow::{bail, Context, Result};
 use std::collections::BTreeSet;
 use std::fs;
 use std::path::Path;
@@ -51,10 +51,6 @@ pub fn advance(run_dir: &Path) -> Result<()> {
             let phase_idx = state.current_phase;
             state.current_phase += 1;
 
-            // Seed seen_findings with everything this first wave produced.
-            // `new_findings` on a plan wave is equal to `findings_count` because
-            // seen was empty for this phase, but we still gate on signature to
-            // keep the invariant that only new findings go into verify.
             let fresh = outcome.new_findings.clone();
             for f in &fresh {
                 state.seen_findings.insert(signature(&f.item_json));
@@ -181,6 +177,7 @@ fn read_results(
     let mut refuted = 0usize;
     let mut recorded = 0usize;
     let mut errors = Vec::<String>::new();
+    let mut seen = seen.clone();
 
     for a in &manifest.agents {
         let p = run_dir.join(&a.result_file);
@@ -223,7 +220,7 @@ fn read_results(
                         item_json: item.clone(),
                     };
                     findings.push(finding.clone());
-                    if !seen.contains(&signature(&finding.item_json)) {
+                    if seen.insert(signature(&finding.item_json)) {
                         new_findings.push(finding);
                     }
                 }
@@ -242,14 +239,15 @@ fn read_results(
             WaveKind::Critic => {}
         }
     }
+    // Moving on would record the wave as done: a lost verifier would clear
+    // its finding and a lost discovery result would count as a dry round.
     if !errors.is_empty() {
-        eprintln!("wf advance: {} result issue(s):", errors.len());
-        for e in errors.iter().take(10) {
-            eprintln!("  - {e}");
-        }
-        if errors.len() > 10 {
-            eprintln!("  (and {} more)", errors.len() - 10);
-        }
+        bail!(
+            "wave {:03} not advanced, {} result issue(s); fix them and run `wf advance` again:\n  - {}",
+            manifest.wave,
+            errors.len(),
+            errors.join("\n  - ")
+        );
     }
     Ok(WaveOutcome {
         recorded,
@@ -309,11 +307,9 @@ pub fn render_report(run_dir: &Path, output: &Path) -> Result<()> {
                 continue;
             }
         };
-        let results_dir = manifest.results_dir(run_dir);
         for a in &manifest.agents {
             md.push_str(&format!("### `{}`\n\n", a.id));
-            let p = results_dir.join(format!("{}.json", sanitize(&a.id)));
-            match fs::read_to_string(&p) {
+            match fs::read_to_string(run_dir.join(&a.result_file)) {
                 Ok(text) => {
                     md.push_str("```json\n");
                     md.push_str(text.trim_end());
@@ -330,8 +326,110 @@ pub fn render_report(run_dir: &Path, output: &Path) -> Result<()> {
     Ok(())
 }
 
-fn sanitize(s: &str) -> String {
-    s.chars()
-        .map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '-' })
-        .collect()
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::cli::plan_cmd;
+    use serde_json::json;
+    use std::path::PathBuf;
+
+    /// Start a run of `plan` in a fresh directory.
+    fn start(name: &str, plan: &str) -> PathBuf {
+        let root = std::env::temp_dir().join(format!("wf-test-{}-{name}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).unwrap();
+        let plan_file = root.join("in.toml");
+        fs::write(&plan_file, plan).unwrap();
+        let run = root.join("run");
+        plan_cmd(&plan_file, &run).unwrap();
+        run
+    }
+
+    fn put(run: &Path, wave: u32, agent: &str, value: serde_json::Value) {
+        let m = Manifest::read(run, wave).unwrap();
+        let a = m.agents.iter().find(|a| a.id == agent).unwrap();
+        fs::write(run.join(&a.result_file), value.to_string()).unwrap();
+    }
+
+    fn finding(id: &str) -> serde_json::Value {
+        json!({"checks": [{"id": id, "result": "finding"}]})
+    }
+
+    const TWO_AGENTS: &str = r#"
+name = "t"
+ultracode = true
+[[phases]]
+name = "Survey"
+[[phases.agents]]
+id = "check.a"
+prompt = "p"
+schema = "checks"
+[[phases.agents]]
+id = "check-a"
+prompt = "p"
+schema = "checks"
+[schemas.checks]
+required = ["checks"]
+"#;
+
+    #[test]
+    fn plan_without_rules_table_still_verifies_and_runs_the_critic() {
+        let run = start("rules", TWO_AGENTS);
+        put(&run, 0, "check.a", finding("x"));
+        put(&run, 0, "check-a", json!({"checks": []}));
+        advance(&run).unwrap();
+        let m = Manifest::read(&run, 1).unwrap();
+        assert_eq!(m.kind, WaveKind::Verify);
+        let lenses: Vec<_> = m.agents.iter().map(|a| a.finding_ref.as_ref().unwrap().lens.as_str()).collect();
+        assert_eq!(lenses, ["reproduce", "refute"]);
+        assert!(State::read(&run).unwrap().critic_pending);
+    }
+
+    #[test]
+    fn incomplete_or_invalid_results_do_not_advance() {
+        let run = start("incomplete", TWO_AGENTS);
+        let before = fs::read_to_string(run.join("state.json")).unwrap();
+        put(&run, 0, "check.a", finding("x"));
+        let second = run.join(&Manifest::read(&run, 0).unwrap().agents[1].result_file);
+        for bad in [None, Some("not json"), Some("{\"other\": 1}")] {
+            match bad {
+                None => drop(fs::remove_file(&second)),
+                Some(text) => fs::write(&second, text).unwrap(),
+            }
+            let err = advance(&run).unwrap_err().to_string();
+            assert!(err.contains("check-a"), "{bad:?}: {err}");
+            assert_eq!(fs::read_to_string(run.join("state.json")).unwrap(), before, "{bad:?}");
+            assert!(!run.join("wave-001").exists(), "{bad:?}");
+        }
+        put(&run, 0, "check-a", json!({"checks": []}));
+        advance(&run).unwrap();
+        assert_eq!(State::read(&run).unwrap().current_wave, 1);
+    }
+
+    #[test]
+    fn same_finding_from_two_agents_in_one_wave_counts_once() {
+        let run = start("dedup", TWO_AGENTS);
+        put(&run, 0, "check.a", json!({"checks": [{"id": "x", "result": "finding"}]}));
+        put(&run, 0, "check-a", json!({"checks": [{"result": "finding", "id": "x"}]}));
+        advance(&run).unwrap();
+        let rec = &State::read(&run).unwrap().history[0];
+        assert_eq!((rec.findings_count, rec.new_findings), (2, 1));
+        assert_eq!(Manifest::read(&run, 1).unwrap().agents.len(), 2);
+    }
+
+    #[test]
+    fn agents_with_similar_ids_keep_separate_results_in_the_report() {
+        let run = start("paths", TWO_AGENTS);
+        put(&run, 0, "check.a", finding("from-dot"));
+        put(&run, 0, "check-a", finding("from-dash"));
+        advance(&run).unwrap();
+        assert_eq!(State::read(&run).unwrap().history[0].new_findings, 2);
+        let m = Manifest::read(&run, 1).unwrap();
+        let files: BTreeSet<_> = m.agents.iter().map(|a| a.result_file.to_lowercase()).collect();
+        assert_eq!(files.len(), 4);
+        let out = run.join("report.md");
+        render_report(&run, &out).unwrap();
+        let md = fs::read_to_string(out).unwrap();
+        assert!(md.contains("from-dot") && md.contains("from-dash"));
+    }
 }

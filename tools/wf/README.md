@@ -14,7 +14,7 @@ Replaces two capabilities the harness no longer provides:
   wave-000/
     manifest.json           # the agents Claude should spawn next
     results/
-      <agent-id>.json       # each agent's result, written by Claude
+      00-<agent-id>.json    # each agent's result, written by Claude at the manifest's `result_file`
   wave-001/ ...
   report.md                 # written by `wf report`
 ```
@@ -26,7 +26,7 @@ Replaces two capabilities the harness no longer provides:
 ```bash
 wf plan path/to/plan.toml ./run           # emits wave-000/manifest.json
 # Claude reads wave-000/manifest.json, spawns the agents in parallel,
-# writes each one's reply to wave-000/results/<agent-id>.json.
+# writes each one's reply to the `result_file` path the manifest gives it.
 wf advance ./run                           # reads wave-000, emits wave-001
 # Repeat until `wf advance` prints "plan finished".
 wf report ./run                            # renders ./run/report.md
@@ -91,7 +91,8 @@ A plain plan (`ultracode = false`) runs phases top-to-bottom with no verify, no 
 - An agent's result is a JSON object. For unschematised agents `{"text": "..."}` is fine.
 - A `checks` array (under the `findings_path`) is expected to contain objects with a `result` field valued `"finding"`, `"info"`, or `"pass"`. Only `"finding"` items trigger a verify wave under ultracode.
 - A verifier returns `{confirmed, observed, reasoning, severity}`. `confirmed = true` counts the finding as surviving the lens.
-- Discovery dedups via a canonical-JSON FNV-1a signature; the same finding reported twice (even in different key order) counts once.
+- Findings are deduplicated via a canonical-JSON FNV-1a signature, within a wave and across waves; the same finding reported twice (even in different key order) counts once.
+- `wf advance` stops with an error if any result in the wave is missing, is not valid JSON, or lacks a required key. Nothing is recorded: supply the result and run it again.
 
 ## What `wf` does NOT do
 
@@ -116,5 +117,5 @@ Dependencies are caret-pinned in `Cargo.toml`. `Cargo.lock` is committed; same i
 ## Tests
 
 ```bash
-cargo test                      # runs the signature-stability tests
+cargo test                      # signature stability, and advance on whole runs in a temp dir
 ```
