@@ -276,6 +276,8 @@ def substitute(text: str, values: dict[str, str]) -> str:
 
 
 def cmd_new(args) -> int:
+    if not SKELETON.is_dir():
+        raise NefError("an app's own nef.py cannot scaffold: run templates/nef-app/nef.py new in the Eden repository")
     name = args.name
     if not NAME_RE.match(name):
         raise NefError(f"bad app name {name!r}: lowercase letters, digits, - and _, starting with a letter")
