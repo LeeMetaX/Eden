@@ -21,6 +21,15 @@ jobs:
       - name: publish GitHub release
         run: |
           tag=$(jq -r .tag dist/RELEASE.json)
+          commit=$(jq -r .git_commit dist/RELEASE.json)
+          # gh leaves an existing tag where it is, so it must already be on the packaged commit.
+          # An annotated tag lists its commit last, on the ^{} line.
+          refs=$(git ls-remote origin "refs/tags/$tag" "refs/tags/$tag^{}")
+          tagged=$(printf '%s\n' "$refs" | tail -n 1 | cut -f 1)
+          if [ -n "$tagged" ] && [ "$tagged" != "$commit" ]; then
+            echo "::error::tag $tag is on $tagged, not on the packaged commit $commit: raise the version in Cargo.toml"
+            exit 1
+          fi
           gh release create "$tag" dist/* --target "$GITHUB_SHA" --title "$tag" --notes-file dist/RELEASE.md
         env:
           GH_TOKEN: ${{ github.token }}

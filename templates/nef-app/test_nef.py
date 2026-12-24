@@ -4,9 +4,11 @@ import hashlib
 import importlib.util
 import io
 import json
+import os
 import pathlib
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -98,6 +100,91 @@ class Scaffold(AppCase):
         self.assertEqual(call("new", "x", "--dest", self.tmp, "--nef", "6.7.13")[0], 1)
         self.assertEqual(call("new", "Bad Name", "--dest", self.tmp)[0], 1)
         self.assertEqual(call("new", "demo-app", "--dest", self.tmp)[0], 1)
+
+    def test_app_local_tool_says_new_needs_the_template(self):
+        r = subprocess.run([sys.executable, str(self.root / "tools" / "nef.py"), "new", "other-app",
+                            "--dest", str(self.tmp)], capture_output=True, text=True)
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertNotIn("Traceback", r.stderr)
+        self.assertIn("templates/nef-app/nef.py", r.stdout + r.stderr)
+        self.assertFalse((self.tmp / "other-app").exists())
+
+
+@unittest.skipUnless(os.name != "nt" and all(map(shutil.which, ("bash", "git", "jq"))), "needs bash, git, jq")
+class PublishStep(AppCase):
+    """Runs the publish step of release.yml against a bare origin, with a stub gh."""
+
+    def git(self, *argv) -> str:
+        return subprocess.run(
+            ["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid",
+             "-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false", *argv],
+            cwd=self.work, check=True, capture_output=True, text=True).stdout.strip()
+
+    def setUp(self):
+        super().setUp()
+        self.work = self.tmp / "work"
+        self.work.mkdir()
+        self.git("init", "-q", "--bare", str(self.tmp / "origin.git"))
+        self.git("init", "-q")
+        self.git("remote", "add", "origin", str(self.tmp / "origin.git"))
+        self.git("commit", "-q", "--allow-empty", "-m", "one")
+        self.old = self.git("rev-parse", "HEAD")
+        self.git("commit", "-q", "--allow-empty", "-m", "two")
+        self.head = self.git("rev-parse", "HEAD")
+        self.git("push", "-q", "origin", "HEAD:refs/heads/main")
+        dist = self.work / "dist"
+        dist.mkdir()
+        (dist / "RELEASE.json").write_text(json.dumps({"tag": "v0.1.0", "git_commit": self.head}))
+        (dist / "RELEASE.md").write_text("notes\n")
+        bin_dir = self.tmp / "bin"
+        bin_dir.mkdir()
+        self.gh_log = self.tmp / "gh.log"
+        (bin_dir / "gh").write_text(f'#!/bin/sh\necho "$@" >> "{self.gh_log}"\n')
+        (bin_dir / "gh").chmod(0o755)
+        self.env = dict(os.environ, PATH=f"{bin_dir}{os.pathsep}{os.environ['PATH']}", GITHUB_SHA=self.head)
+
+    def tag(self, commit, *flags):
+        self.git("tag", *flags, "v0.1.0", commit)
+        self.git("push", "-qf", "origin", "refs/tags/v0.1.0")
+
+    def publish(self):
+        text = (self.root / ".github" / "workflows" / "release.yml").read_text()
+        step = text.split("- name: publish GitHub release\n", 1)[1].split("run: |\n", 1)[1]
+        script = step.split("\n        env:\n", 1)[0]
+        script = "\n".join(line[10:] for line in script.splitlines())
+        return subprocess.run(["bash", "-e", "-c", script], cwd=self.work, env=self.env,
+                              capture_output=True, text=True)
+
+    def published(self):
+        r = self.publish()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("release create v0.1.0", self.gh_log.read_text())
+
+    def test_publishes_when_the_tag_does_not_exist(self):
+        self.published()
+
+    def test_publishes_when_a_lightweight_tag_names_the_packaged_commit(self):
+        self.tag(self.head)
+        self.published()
+
+    def test_publishes_when_an_annotated_tag_names_the_packaged_commit(self):
+        self.tag(self.head, "-a", "-m", "v0.1.0")
+        self.published()
+
+    def test_refuses_a_tag_on_another_commit(self):
+        for flags in ((), ("-a", "-m", "v0.1.0")):
+            with self.subTest(annotated=bool(flags)):
+                self.tag(self.old, "-f", *flags)
+                r = self.publish()
+                self.assertNotEqual(r.returncode, 0, r.stdout + r.stderr)
+                self.assertFalse(self.gh_log.exists(), "gh was called")
+                self.git("push", "-q", "origin", ":refs/tags/v0.1.0")
+
+    def test_refuses_when_origin_cannot_be_read(self):
+        self.git("remote", "set-url", "origin", str(self.tmp / "missing.git"))
+        r = self.publish()
+        self.assertNotEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertFalse(self.gh_log.exists(), "gh was called")
 
 
 @unittest.skipUnless(HAVE_CARGO, "cargo not installed")
